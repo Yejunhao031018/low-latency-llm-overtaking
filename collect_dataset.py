@@ -65,7 +65,7 @@ def main():
     ap.add_argument("--fixed", action="store_true",
                     help="do not randomize gap/speed/lead policy")
     ap.add_argument("--lead-policy", default="constant",
-                    choices=["constant", "variable", "defensive"])
+                    choices=["constant", "variable", "defensive", "braking"])
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--start-gap", type=float, default=26.0)
     ap.add_argument("--lead-factor", type=float, default=0.90)

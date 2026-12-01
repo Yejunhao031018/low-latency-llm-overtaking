@@ -564,6 +564,15 @@ class Episode:
         t_sim = self.t if t_sim is None else t_sim
         if self.lead_policy == "variable":
             v *= 0.97 + 0.06 * math.sin(0.25 * t_sim)
+        if self.lead_policy == "braking":
+            # Decel profile: the lead brakes hard once the ego is within
+            # `lead_brake_dist_m` of the apex, independent of how the ego
+            # behaves.  This is the adversarial case for a late commit: the
+            # gap before the corner is stable, then the lead closes it.
+            d_apex = state.get("d_apex_m", 1e9)
+            dist = float(self.cfg.get("lead_brake_dist_m", 120.0))
+            if d_apex > -dist:
+                v = min(v, float(self.cfg.get("lead_brake_speed", 15.0)))
         off = self.racing_off
         if self.lead_policy == "defensive":
             ahead = state["ahead_m"]
@@ -1399,7 +1408,7 @@ def main():
     ap.add_argument("--out", default=OUT_DEFAULT)
     ap.add_argument("--policy", default="stub", choices=["stub", "hold", "random", "openai"])
     ap.add_argument("--lead-policy", default="constant",
-                    choices=["constant", "variable", "defensive"])
+                    choices=["constant", "variable", "defensive", "braking"])
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--start-gap", type=float, default=26.0)
     ap.add_argument("--lead-factor", type=float, default=0.90)

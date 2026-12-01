@@ -192,7 +192,7 @@ def main():
     ap.add_argument("--configs", default="e1", choices=["e1", "e2"])
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--gaps", default="15,25,35")
-    ap.add_argument("--leads", default="constant,variable,defensive")
+    ap.add_argument("--leads", default="constant,variable,defensive,braking")
     ap.add_argument("--policy", default="lora", choices=["lora", "stub", "hold", "mlp"])
     ap.add_argument("--bias", type=float, default=1.2)
     ap.add_argument("--no-shield", action="store_true")
