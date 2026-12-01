@@ -64,7 +64,10 @@ CANDIDATES = [
     dict(name="inside_3.0", extra_inside_m=3.0, speed_factor=1.00),
     dict(name="inside_3.5", extra_inside_m=3.5, speed_factor=1.05),
     dict(name="inside_late_brake", extra_inside_m=3.5, speed_factor=1.10),
+    dict(name="inside_early_brake", extra_inside_m=3.5, speed_factor=0.95),
+    dict(name="outside_3.0", extra_inside_m=-3.0, speed_factor=1.00),
     dict(name="outside_3.5", extra_inside_m=-3.5, speed_factor=1.05),
+    dict(name="outside_late_brake", extra_inside_m=-3.5, speed_factor=1.10),
 ]
 
 RANDOM_CANDIDATES = [
@@ -266,6 +269,15 @@ class Episode:
         if self.policy == "openai":
             self.engine = DecisionEngine("openai")
             print("[dataset] openai backend:", self.engine.backend_name)
+        self.mlp = None
+        if self.policy == "mlp":
+            try:
+                d = np.load("dataset/sft_mlp_shortlr/mlp_model.npz")
+                self.mlp = dict(W1=d["W1"], b1=d["b1"], W2=d["W2"],
+                                b2=d["b2"], mean=d["mean"], std=d["std"])
+                print("[dataset] MLP baseline loaded (numpy)")
+            except Exception as e:
+                print("[dataset] MLP load failed:", e)
         self.labels_done = 0
         self.last_label_t = -1e9
         self.coll_grace = 0.0
@@ -557,7 +569,9 @@ class Episode:
             ahead = state["ahead_m"]
             if -20.0 < ahead < 5.0:
                 side = 1.0 if state["actual_off_m"] > state["actual_off_l_m"] else -1.0
-                bias = side * min(1.5, 0.05 * (20.0 - abs(ahead)))
+                cap = float(self.cfg.get("lead_defensive_bias", 1.5))
+                rate = float(self.cfg.get("lead_defensive_rate", 0.05))
+                bias = side * min(cap, rate * (20.0 - abs(ahead)))
                 off = self.racing_off + bias
                 v *= 0.99
         self.drive(self.lead, state["s_l_u"], off, v, False)
@@ -639,6 +653,7 @@ class Episode:
             racing_off_m=float(self.racing_off[i_e]),
             inside_side="right" if self.t2_sign > 0 else "left",
             lap_frac=lap_frac,
+            corner_radius=float(self.cfg.get("corner_radius", 0.0)),
         )
         return state
 
@@ -662,6 +677,39 @@ class Episode:
         return {"action": "hold", "extra_inside_m": 0.0,
                 "speed_factor": 1.0, "reason": "random: outside window"}
 
+    def _mlp_action(self, state):
+        """Run the numpy MLP baseline on the current state."""
+        def g(k, default=0.0):
+            v = state.get(k, default)
+            try:
+                return float(v)
+            except Exception:
+                return default
+        side = 1.0 if state.get("inside_side", "right") == "right" else -1.0
+        x = np.array([
+            g("ego_v") / 40.0, g("lead_v") / 40.0,
+            np.clip(g("ahead_m") / 60.0, -2, 2), g("gap_m") / 60.0,
+            np.clip(g("d_apex_m") / 300.0, -2, 2), np.clip(g("kappa") * 150.0, -2, 2),
+            np.clip(g("ttc") / 20.0, 0, 2), g("actual_off_m") / 7.0,
+            g("racing_off_m") / 7.0, g("actual_extra_m") / 7.0,
+            g("lateral_sep_m") / 7.0, side,
+        ], dtype=np.float64)
+        x = (x - self.mlp["mean"]) / self.mlp["std"]
+        z1 = x @ self.mlp["W1"] + self.mlp["b1"]
+        h = np.maximum(z1, 0)
+        logits = h @ self.mlp["W2"] + self.mlp["b2"]
+        cls = int(np.argmax(logits))
+        table = {
+            0: dict(action="hold", extra_inside_m=0.0, speed_factor=1.0),
+            1: dict(action="overtake", extra_inside_m=3.0, speed_factor=1.0),
+            2: dict(action="overtake", extra_inside_m=3.5, speed_factor=1.05),
+            3: dict(action="overtake", extra_inside_m=3.5, speed_factor=1.10),
+            4: dict(action="overtake", extra_inside_m=-3.5, speed_factor=1.05),
+        }
+        a = table.get(cls, table[0])
+        a = dict(a, reason="mlp baseline")
+        return a
+
     def decide(self, t, state):
         if self.policy == "stub":
             raw = self.stub.decide(state)
@@ -670,6 +718,10 @@ class Episode:
         if self.policy == "hold":
             raw = {"action": "hold", "extra_inside_m": 0.0,
                    "target_offset_m": 0.0, "speed_factor": 1.0, "reason": "hold policy"}
+            dm = DecisionEngine._filter(state, raw)
+            return dm, raw, dm, True
+        if self.policy == "mlp":
+            raw = self._mlp_action(state)
             dm = DecisionEngine._filter(state, raw)
             return dm, raw, dm, True
         if self.policy == "openai":

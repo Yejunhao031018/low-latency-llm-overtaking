@@ -25,16 +25,59 @@ from llm_decision import StubBackend
 
 
 class RuleClient:
-    """Synchronous rule/hold client for baselines."""
+    """Synchronous rule/hold/MLP client for baselines."""
 
     def __init__(self, kind="stub"):
         self.kind = kind
         self.stub = StubBackend()
         self.pending = None
+        self.mlp = None
+        self._last_action = "hold"
+        if kind == "mlp":
+            import numpy as _np
+            d = _np.load("dataset/sft_mlp_fair13/mlp_model.npz")
+            self.mlp = dict(W1=d["W1"], b1=d["b1"], W2=d["W2"],
+                            b2=d["b2"], mean=d["mean"], std=d["std"])
+
+    def _mlp_action(self, state):
+        import numpy as _np
+        def g(k, default=0.0):
+            v = state.get(k, default)
+            try:
+                return float(v)
+            except Exception:
+                return default
+        side = 1.0 if state.get("inside_side", "right") == "right" else -1.0
+        prev = 1.0 if self._last_action == "overtake" else 0.0
+        x = _np.array([
+            g("ego_v") / 40.0, g("lead_v") / 40.0,
+            _np.clip(g("ahead_m") / 60.0, -2, 2), g("gap_m") / 60.0,
+            _np.clip(g("d_apex_m") / 300.0, -2, 2), _np.clip(g("kappa") * 150.0, -2, 2),
+            _np.clip(g("ttc") / 20.0, 0, 2), g("actual_off_m") / 7.0,
+            g("racing_off_m") / 7.0, g("actual_extra_m") / 7.0,
+            g("lateral_sep_m") / 7.0, side, prev,
+        ], dtype=_np.float64)
+        x = (x - self.mlp["mean"]) / self.mlp["std"]
+        z1 = x @ self.mlp["W1"] + self.mlp["b1"]
+        h = _np.maximum(z1, 0)
+        logits = h @ self.mlp["W2"] + self.mlp["b2"]
+        cls = int(_np.argmax(logits))
+        table = {
+            0: dict(action="hold", extra_inside_m=0.0, speed_factor=1.0),
+            1: dict(action="overtake", extra_inside_m=3.0, speed_factor=1.0),
+            2: dict(action="overtake", extra_inside_m=3.5, speed_factor=1.05),
+            3: dict(action="overtake", extra_inside_m=3.5, speed_factor=1.10),
+            4: dict(action="overtake", extra_inside_m=-3.5, speed_factor=1.05),
+        }
+        a = table.get(cls, table[0])
+        self._last_action = a["action"]
+        return dict(a, reason="mlp baseline (fair, prev_action)")
 
     def request(self, t, state):
         if self.kind == "stub":
             a = self.stub.decide(state)
+        elif self.kind == "mlp":
+            a = self._mlp_action(state)
         else:
             a = {"action": "hold", "extra_inside_m": 0.0,
                  "speed_factor": 1.0, "reason": "hold baseline"}
@@ -93,7 +136,7 @@ def make_client(args, policy):
     if policy == "lora":
         return AsyncLLMClient(args.url, timeout=20.0, latency_sim=0.0,
                               latency_from_wall=True)
-    return RuleClient("stub" if policy == "stub" else "hold")
+    return RuleClient(policy)
 
 
 def run_one(world, args, gap, lead, seed, policy, bias, shield):
@@ -150,7 +193,7 @@ def main():
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--gaps", default="15,25,35")
     ap.add_argument("--leads", default="constant,variable,defensive")
-    ap.add_argument("--policy", default="lora", choices=["lora", "stub", "hold"])
+    ap.add_argument("--policy", default="lora", choices=["lora", "stub", "hold", "mlp"])
     ap.add_argument("--bias", type=float, default=1.2)
     ap.add_argument("--no-shield", action="store_true")
     ap.add_argument("--realtime", action="store_true", default=True)

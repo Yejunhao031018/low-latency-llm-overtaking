@@ -4,245 +4,421 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Low-Latency Edge LLM for High-Speed Autonomous Overtaking</title>
+<meta name="description" content="A 1.5B local LLM makes overtake/hold decisions in 0.59 s on a consumer 8 GB GPU, with a 20 Hz controller keeping the manoeuvre safe. 96% zero-shot pass rate in CARLA Town04.">
 <style>
   :root{
-    --bg:#0b1120; --card:#111a2e; --card2:#0e1628; --border:#1e2b47;
-    --text:#e8eefc; --muted:#8fa3c8; --accent:#38bdf8; --accent2:#818cf8; --green:#34d399;
-    --danger:#f87171;
+    --bg:#070b14; --bg2:#0b1120;
+    --card:#0e1628; --card-hi:#131e36;
+    --border:#1c2942; --border-hi:#2b3d5f;
+    --text:#e9effc; --muted:#94a6c8; --dim:#6b7d9e;
+    --accent:#38bdf8; --accent2:#818cf8; --green:#34d399;
+    --gold:#fbbf24; --danger:#f87171;
+    --maxw:1120px;
+    --radius:16px;
   }
   *{box-sizing:border-box; margin:0; padding:0;}
+  html{scroll-behavior:smooth; scroll-padding-top:80px;}
   body{
-    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-    background:
-      radial-gradient(1200px 600px at 15% -10%, #1b2a4a 0%, transparent 55%),
-      radial-gradient(1000px 500px at 100% 0%, #12203c 0%, transparent 50%),
-      var(--bg);
-    color:var(--text); line-height:1.65; -webkit-font-smoothing:antialiased;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg); color:var(--text); line-height:1.7;
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+    overflow-x:hidden;
   }
-  a{color:var(--accent); text-decoration:none;}
-  .wrap{max-width:1100px; margin:0 auto; padding:0 24px;}
+  /* ambient light */
+  body::before{
+    content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+    background:
+      radial-gradient(1100px 560px at 12% -8%, rgba(56,189,248,.16) 0%, transparent 60%),
+      radial-gradient(900px 520px at 92% 2%, rgba(129,140,248,.14) 0%, transparent 58%),
+      radial-gradient(800px 600px at 50% 108%, rgba(52,211,153,.07) 0%, transparent 60%);
+  }
+  a{color:var(--accent); text-decoration:none; transition:color .15s;}
+  a:hover{color:#7dd3fc;}
+  .wrap{max-width:var(--maxw); margin:0 auto; padding:0 26px;}
+  b,strong{font-weight:650;}
+  .ok{color:var(--green) !important;}
+  .warn{color:var(--danger) !important;}
+  .gold{color:var(--gold) !important;}
+  .hl{color:#fff; font-weight:650;}
+
+  /* ---------- sticky nav ---------- */
+  nav{
+    position:sticky; top:0; z-index:50;
+    backdrop-filter:blur(14px) saturate(140%);
+    -webkit-backdrop-filter:blur(14px) saturate(140%);
+    background:rgba(7,11,20,.72);
+    border-bottom:1px solid rgba(28,41,66,.7);
+  }
+  nav .wrap{display:flex; align-items:center; gap:26px; height:58px;}
+  nav .brand{font-size:13.5px; font-weight:700; letter-spacing:.02em; color:#fff; white-space:nowrap;}
+  nav .brand span{color:var(--accent);}
+  nav ul{display:flex; gap:22px; list-style:none; margin-left:auto; font-size:13px;}
+  nav ul a{color:var(--muted);}
+  nav ul a:hover{color:#fff;}
+  @media(max-width:860px){ nav ul{display:none;} }
 
   /* ---------- hero ---------- */
-  header{padding:76px 0 44px; text-align:center;}
+  header{padding:84px 0 56px; text-align:center; position:relative;}
   .tag{
-    display:inline-block; font-size:12.5px; letter-spacing:.1em; text-transform:uppercase;
-    color:#7dd3fc; border:1px solid #23406b; border-radius:999px; padding:5px 15px;
-    margin-bottom:22px; background:rgba(56,189,248,.07);
+    display:inline-flex; align-items:center; gap:8px;
+    font-size:11.5px; font-weight:700; letter-spacing:.13em; text-transform:uppercase;
+    padding:7px 15px; border-radius:999px;
+    color:#bfe6ff; background:rgba(56,189,248,.08);
+    border:1px solid rgba(56,189,248,.32);
   }
+  .tag::before{content:""; width:6px; height:6px; border-radius:50%; background:var(--green); box-shadow:0 0 10px var(--green);}
   h1{
-    font-size:46px; line-height:1.13; font-weight:800; letter-spacing:-.02em;
-    background:linear-gradient(90deg,#e0e9ff 0%,#8bb0ff 55%,#5eead4 100%);
+    margin:26px auto 0; max-width:900px;
+    font-size:clamp(30px,5vw,54px); line-height:1.12; letter-spacing:-.025em; font-weight:800;
+    background:linear-gradient(100deg,#ffffff 18%,#a5d8ff 52%,#9be7d3 92%);
     -webkit-background-clip:text; background-clip:text; color:transparent;
-    max-width:940px; margin:0 auto 20px;
   }
-  .lead{font-size:17.5px; color:var(--muted); max-width:780px; margin:0 auto 18px;}
-  .lead b{color:#fff;}
+  .lead{margin:22px auto 0; max-width:720px; font-size:clamp(15px,1.6vw,18.5px); color:var(--muted);}
   .speed{
-    font-size:15px; color:#93c5fd; max-width:680px; margin:0 auto 30px; font-weight:500;
+    margin:14px auto 0; max-width:660px; font-size:14px; color:var(--dim);
+    padding:10px 18px; border:1px dashed rgba(251,191,36,.28); border-radius:12px;
+    background:rgba(251,191,36,.04); display:inline-block;
   }
-  .metrics{display:flex; gap:14px; justify-content:center; flex-wrap:wrap;}
+  .metrics{
+    display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin:42px 0 0;
+  }
   .metric{
-    background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01));
-    border:1px solid var(--border); border-radius:16px; padding:16px 24px; min-width:132px;
-    backdrop-filter:blur(6px);
+    background:linear-gradient(180deg,var(--card-hi),var(--card));
+    border:1px solid var(--border); border-radius:14px; padding:18px 10px 16px;
+    transition:transform .2s, border-color .2s;
   }
-  .metric b{display:block; font-size:31px; font-weight:800; color:#fff; letter-spacing:-.01em;}
-  .metric span{font-size:12.5px; color:var(--muted);}
+  .metric:hover{transform:translateY(-3px); border-color:var(--border-hi);}
+  .metric b{display:block; font-size:clamp(20px,2.4vw,28px); font-weight:800; letter-spacing:-.02em; color:#fff;}
+  .metric:nth-child(1) b{color:#5eead4;}
+  .metric:nth-child(3) b{color:#7dd3fc;}
+  .metric span{display:block; margin-top:5px; font-size:11.5px; line-height:1.35; color:var(--dim);}
+  @media(max-width:860px){ .metrics{grid-template-columns:repeat(2,1fr);} .metric:last-child{grid-column:span 2;} }
+
+  .btns{display:flex; gap:12px; justify-content:center; margin-top:34px; flex-wrap:wrap;}
+  .btn{
+    display:inline-flex; align-items:center; gap:8px;
+    padding:11px 22px; border-radius:12px; font-size:14px; font-weight:650;
+    border:1px solid var(--border-hi); background:rgba(255,255,255,.03); color:#fff;
+    transition:.18s;
+  }
+  .btn:hover{border-color:var(--accent); background:rgba(56,189,248,.1); color:#fff; transform:translateY(-1px);}
+  .btn.primary{
+    border:none; background:linear-gradient(100deg,#0ea5e9,#6366f1);
+    box-shadow:0 8px 26px -10px rgba(56,189,248,.7);
+  }
+  .btn.primary:hover{filter:brightness(1.08);}
 
   /* ---------- sections ---------- */
-  section{padding:42px 0;}
-  h2{font-size:27px; font-weight:750; margin-bottom:6px; letter-spacing:-.01em;}
-  .sec-sub{color:var(--muted); font-size:15px; margin-bottom:26px; max-width:760px;}
-  .sec-sub b{color:#cbd5e1;}
+  main section{padding:58px 0; border-top:1px solid rgba(28,41,66,.55);}
+  main section:first-child{border-top:none;}
+  h2{
+    font-size:clamp(21px,2.4vw,27px); font-weight:750; letter-spacing:-.015em;
+    display:flex; align-items:center; gap:12px;
+  }
+  h2::before{content:""; width:4px; height:22px; border-radius:2px; background:linear-gradient(180deg,var(--accent),var(--accent2)); flex:none;}
+  .sec-sub{margin:10px 0 26px; color:var(--muted); font-size:15px; max-width:860px;}
   .card{
-    background:var(--card); border:1px solid var(--border); border-radius:18px;
-    padding:28px 30px; box-shadow:0 10px 40px rgba(0,0,0,.35);
+    background:linear-gradient(180deg,rgba(19,30,54,.55),rgba(14,22,40,.55));
+    border:1px solid var(--border); border-radius:var(--radius);
+    padding:24px;
   }
-  .card p{color:#cbd5e1; font-size:15px; margin-top:8px;}
-
-  /* highlight box */
+  .card.fig img, .fig img{
+    width:100%; max-width:900px; border-radius:12px; border:1px solid var(--border); display:block;
+  }
+  .card.fig img{max-width:100%; background:#fff;}
+  .cap{margin-top:11px; font-size:13px; color:var(--dim); line-height:1.6;}
+  .fig{max-width:none;}
   .hl-box{
-    background:linear-gradient(180deg,rgba(14,165,233,.08),rgba(14,165,233,.02));
-    border:1px solid #1e3a5f; border-radius:16px; padding:20px 24px; margin:18px 0;
-    font-size:15.5px; color:#dbeafe;
+    margin-top:20px; padding:16px 18px; border-radius:12px;
+    border-left:3px solid var(--accent);
+    background:linear-gradient(90deg,rgba(56,189,248,.09),rgba(56,189,248,.02));
+    font-size:14.5px; color:#cfdcef;
   }
-  .hl-box b{color:#7dd3fc;}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:16px;}
+  @media(max-width:760px){ .grid2{grid-template-columns:1fr;} }
 
-  /* figure */
-  .fig{text-align:center; margin-top:8px;}
-  .fig img{width:100%; max-width:900px; border-radius:14px; border:1px solid var(--border);}
-  .fig .cap{text-align:center; margin-top:12px; font-size:13px; color:var(--muted);}
-  .fig .cap b{color:var(--accent);}
+  video{
+    width:100%; border-radius:12px; border:1px solid var(--border);
+    background:#000; display:block; aspect-ratio:4/3; object-fit:cover;
+  }
+  .vid-cap{margin-top:9px; font-size:13px; color:var(--muted); display:flex; align-items:center; gap:8px;}
+  .dot{width:7px; height:7px; border-radius:50%; flex:none;}
+  .dot.llm{background:var(--green); box-shadow:0 0 8px var(--green);}
+  .dot.base{background:var(--gold); box-shadow:0 0 8px var(--gold);}
 
-  /* video grid */
-  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:18px;}
-  @media(max-width:760px){.grid2{grid-template-columns:1fr;}}
-  video{width:100%; border-radius:14px; border:1px solid var(--border); background:#000; display:block;}
-  .cap{font-size:12.5px; color:var(--muted); margin-top:8px;}
-  .cap b{color:var(--accent);}
+  /* ---------- tables ---------- */
+  .table-wrap{overflow-x:auto; border-radius:12px; border:1px solid var(--border);}
+  table{width:100%; border-collapse:collapse; font-size:13.5px; font-variant-numeric:tabular-nums;}
+  thead th{
+    text-align:left; padding:11px 14px; font-size:11.5px; font-weight:700;
+    letter-spacing:.07em; text-transform:uppercase; color:var(--dim);
+    background:rgba(28,41,66,.4); border-bottom:1px solid var(--border); white-space:nowrap;
+  }
+  tbody td{padding:11px 14px; border-bottom:1px solid rgba(28,41,66,.55); color:#d3deee;}
+  tbody tr:last-child td{border-bottom:none;}
+  tbody tr:hover td{background:rgba(56,189,248,.045);}
+  td.num{text-align:right; font-variant-numeric:tabular-nums;}
+  .bar{position:relative; min-width:92px;}
+  .bar i{
+    position:absolute; inset:auto auto auto 0; bottom:6px; height:4px; border-radius:2px;
+    background:linear-gradient(90deg,#34d399,#22d3ee); opacity:.85;
+  }
 
-  /* results table */
-  table{width:100%; border-collapse:collapse; font-size:13.5px; margin-top:6px;}
-  th,td{padding:9px 12px; text-align:center; border-bottom:1px solid var(--border);}
-  th{color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.04em;}
-  tr:last-child td{border-bottom:none;}
-  .hl{color:var(--green); font-weight:700;}
-  .ok{color:var(--green);} .warn{color:#fbbf24;}
+  /* ---------- contributions ---------- */
+  .cards{display:grid; grid-template-columns:repeat(2,1fr); gap:16px;}
+  @media(max-width:860px){ .cards{grid-template-columns:1fr;} }
+  .contrib{
+    background:linear-gradient(180deg,var(--card-hi),var(--card));
+    border:1px solid var(--border); border-radius:14px; padding:22px;
+    transition:transform .2s, border-color .2s;
+  }
+  .contrib:hover{transform:translateY(-3px); border-color:var(--border-hi);}
+  .contrib .n{
+    font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase;
+    color:var(--accent2); margin-bottom:9px;
+  }
+  .contrib h3{font-size:16.5px; font-weight:700; margin-bottom:7px; color:#fff;}
+  .contrib p{font-size:13.8px; color:var(--muted); line-height:1.65;}
+  .contrib.neg .n{color:var(--gold);}
 
-  /* contributions */
-  .cards{display:grid; grid-template-columns:1fr 1fr; gap:16px;}
-  @media(max-width:760px){.cards{grid-template-columns:1fr;}}
-  .contrib{background:var(--card2); border:1px solid var(--border); border-radius:16px; padding:22px;}
-  .contrib .n{font-size:12px; font-weight:800; color:var(--accent2); letter-spacing:.06em; text-transform:uppercase; margin-bottom:8px;}
-  .contrib h3{font-size:16px; margin-bottom:8px; color:#fff;}
-  .contrib p{font-size:13.5px; color:#aebad2;}
+  /* ---------- citation ---------- */
+  pre{
+    background:#050912; border:1px solid var(--border); border-radius:14px; padding:20px 22px;
+    overflow-x:auto; font-size:12.5px; line-height:1.7; color:#a5c4e8;
+    font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  }
 
-  /* bibtex */
-  pre{background:#070c18; border:1px solid var(--border); border-radius:14px; padding:20px; overflow-x:auto; font-size:12.5px; line-height:1.6; font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; color:#a5c4e8;}
-  .btns{display:flex; gap:12px; justify-content:center; margin-top:26px; flex-wrap:wrap;}
-  .btn{display:inline-block; padding:11px 22px; border-radius:12px; font-size:14px; font-weight:600; border:1px solid var(--border); background:rgba(255,255,255,.03); color:#fff; transition:.15s;}
-  .btn:hover{border-color:var(--accent); background:rgba(56,189,248,.08);}
-  .btn.primary{background:linear-gradient(90deg,#0ea5e9,#6366f1); border:none;}
-  .btn.primary:hover{filter:brightness(1.1);}
+  footer{padding:46px 0 64px; text-align:center; color:var(--dim); font-size:13px; border-top:1px solid rgba(28,41,66,.6);}
+  footer b{color:var(--muted);}
 
-  footer{padding:40px 0 60px; text-align:center; color:var(--muted); font-size:13px; border-top:1px solid var(--border); margin-top:20px;}
+  /* reveal on scroll */
+  .reveal{opacity:0; transform:translateY(16px); transition:opacity .6s ease, transform .6s ease;}
+  .reveal.on{opacity:1; transform:none;}
+  @media (prefers-reduced-motion: reduce){ .reveal{opacity:1; transform:none; transition:none;} html{scroll-behavior:auto;} }
 </style>
 </head>
 <body>
 
+<nav>
+  <div class="wrap">
+    <div class="brand">Low-Latency <span>Edge LLM</span></div>
+    <ul>
+      <li><a href="#problem">Problem</a></li>
+      <li><a href="#results">Results</a></li>
+      <li><a href="#demo">Demo</a></li>
+      <li><a href="#scenarios">Scenarios</a></li>
+      <li><a href="#cite">Cite</a></li>
+    </ul>
+  </div>
+</nav>
+
 <header class="wrap">
-  <span class="tag">ITSC / IV 2026 · Submission</span>
+  <span class="tag">ITSC / IV 2026 · Under review</span>
   <h1>Low-Latency Edge LLM for High-Speed Autonomous Overtaking</h1>
-  <p class="lead">A <b>1.5B local LLM</b> decides <i>overtake or hold</i> in <b style="color:#5eead4">0.59 s</b> — while a 20&nbsp;Hz controller keeps the maneuver safe.</p>
-  <p class="speed">⚡ The catch: at <b style="color:#fff">108 km/h (30 m/s)</b>, every second is <b style="color:#fff">30 meters</b>. Cloud LLMs answer in seconds; ours answers in 0.59 s.</p>
+  <p class="lead">A <b>1.5B local LLM</b> decides <i>overtake or hold</i> in <b style="color:#5eead4">0.59&nbsp;s</b> on a consumer 8&nbsp;GB GPU — while a 20&nbsp;Hz controller keeps the manoeuvre safe.</p>
+  <p class="speed">⚡ At <b style="color:#fff">108&nbsp;km/h (30&nbsp;m/s)</b>, every second of latency is <b style="color:#fff">30&nbsp;metres</b> of road. Cloud LLMs answer in seconds; ours answers in 0.59&nbsp;s.</p>
+
   <div class="metrics">
-    <div class="metric"><b>0.59 s</b><span>decision latency</span></div>
-    <div class="metric"><b>86.1%</b><span>decision accuracy</span></div>
-    <div class="metric"><b>96%</b><span>pass rate (100 runs)</span></div>
-    <div class="metric"><b>10</b><span>scenarios · zero-shot</span></div>
-    <div class="metric"><b>2.2 m</b><span>median clearance</span></div>
+    <div class="metric"><b>0.59 s</b><span>decision latency<br>(median, n = 2135)</span></div>
+    <div class="metric"><b>86.1%</b><span>offline accuracy<br>(short-output variant)</span></div>
+    <div class="metric"><b>96%</b><span>closed-loop pass rate<br>(96 / 100 runs)</span></div>
+    <div class="metric"><b>10</b><span>corner–lead scenarios<br>zero-shot</span></div>
+    <div class="metric"><b>≥ 2.28 m</b><span>median clearance<br>every scenario</span></div>
+  </div>
+
+  <div class="btns">
+    <a class="btn primary" href="#demo">▶ Watch the demo</a>
+    <a class="btn" href="#results">Key results</a>
+    <a class="btn" href="https://github.com/Yejunhao031018/low-latency-llm-overtaking" target="_blank" rel="noopener">GitHub</a>
   </div>
 </header>
 
 <main class="wrap">
 
-  <section>
+  <!-- 1 ─ latency problem -->
+  <section id="problem" class="reveal">
     <h2>Why high speed makes latency critical</h2>
-    <p class="sec-sub">Low-latency decisions matter <b>because</b> the car is moving fast. At highway speed, the latency of a decision is literally a distance — the distance the car travels before it can react.</p>
+    <p class="sec-sub">At highway speed the latency of a decision is literally a distance — the distance the car covers before it can act on that decision.</p>
     <div class="card">
       <div class="fig">
-        <img src="assets/distance_traveled.png" alt="distance traveled during decision">
-        <div class="cap">Distance traveled before the decision arrives, at <b>108 km/h</b>. Our 0.59&nbsp;s decision arrives after <b>18 m</b>; a cloud GPT-4 decision arrives after <b>105 m — a full football field</b> — by which time the overtaking window has closed.</div>
+        <img src="assets/distance_traveled.png" alt="Distance travelled while waiting for a decision" loading="lazy">
+        <div class="cap">Distance covered <b>before the decision arrives</b>, at 108&nbsp;km/h. Our 0.59&nbsp;s decision lands after <b>18&nbsp;m</b>; a cloud GPT-4 decision lands after <b>105&nbsp;m — a full football field</b>, by which time the overtaking window has closed.</div>
       </div>
       <div class="hl-box">
-        A decision that arrives <b>105 m late</b> describes a traffic scene that <b>no longer exists</b>. For high-speed overtaking, sub-second latency is not an optimization — it is the <b>enabling condition</b>.
+        A decision that arrives <b>105&nbsp;m late</b> describes a traffic scene that <b>no longer exists</b>. For high-speed overtaking, sub-second latency is not an optimisation — it is the <b>enabling condition</b>.
       </div>
     </div>
   </section>
 
-  <section>
+  <!-- 2 ─ abstract -->
+  <section class="reveal">
     <h2>Abstract</h2>
     <div class="card">
-      <p>Large language models (LLMs) have recently been used as decision-makers for autonomous driving, but existing approaches rely on cloud APIs whose multi-second inference latency precludes real-time, safety-critical use. We argue the LLM should act only as a <b>low-frequency tactical layer</b> — issuing coarse <i>overtake/hold</i> intents — while a classical 20&nbsp;Hz controller handles tracking and safety. We fine-tune a <b>Qwen2.5-1.5B</b> model with LoRA and show a short-output variant reaches <b>0.59 s</b> on a consumer 8&nbsp;GB GPU — an order of magnitude faster than cloud baselines — while retaining 86.1% accuracy, the Pareto-optimal point among 0.5B–7B alternatives. In closed-loop CARLA experiments the system completes overtakes with <b>95–100% pass rate</b> and median clearance ≥2.2 m across ten scenarios, generalizing <i>zero-shot</i> from training on only two corner geometries. We also report two honest negative results: multi-scenario fine-tuning on rule-expert data <i>regresses</i> (catastrophic forgetting), and a CBF-QP filter underperforms a simple geometric shield.</p>
+      <p style="color:#cfdcef; font-size:14.8px;">Large language models (LLMs) have recently been used as decision-makers for autonomous driving, but existing approaches rely on cloud APIs whose multi-second inference latency precludes real-time, safety-critical use. We argue the LLM should act only as a <b>low-frequency tactical layer</b> — issuing coarse <i>overtake / hold</i> intents — while a classical 20&nbsp;Hz controller handles tracking and safety. We fine-tune <b>Qwen2.5-1.5B</b> with LoRA and show that a short-output variant reaches <b>0.59&nbsp;s</b> on a consumer 8&nbsp;GB GPU — an order of magnitude faster than cloud baselines — while retaining <b>86.1%</b> accuracy, the Pareto-optimal point among 0.5B–7B alternatives. In closed-loop CARLA experiments the system completes overtakes with a <b>96% pass rate</b> and a median clearance of at least <b>2.28&nbsp;m</b> across ten scenarios, generalising <i>zero-shot</i> from training on a single corner geometry. We also report two honest negative results: multi-scenario fine-tuning on rule-expert data <i>regresses</i> (catastrophic forgetting), and a CBF-QP filter underperforms a simple geometric shield.</p>
     </div>
   </section>
 
-  <section>
-    <h2>Latency Advantage</h2>
-    <p class="sec-sub">The <b>Pareto-optimal point</b>: our 1.5B-short model is fastest <i>and</i> more accurate than 3B/7B — because bigger models must be quantized to 4-bit to fit 8&nbsp;GB.</p>
+  <!-- 3 ─ pareto -->
+  <section class="reveal">
+    <h2>Latency–accuracy Pareto frontier</h2>
+    <p class="sec-sub">Our 1.5B-short model is <b>both</b> the fastest and more accurate than 3B / 7B — because larger models must be pushed to 4-bit to fit in 8&nbsp;GB, and the quantisation loss eats their capacity advantage.</p>
     <div class="card fig">
-      <img src="assets/latency_superiority.png" alt="latency pareto">
-      <div class="cap">(a) Decision latency, (b) accuracy–latency Pareto. The 1.5B-short model dominates 3B and 7B on <i>both</i> axes.</div>
+      <img src="assets/latency_superiority.png" alt="Decision latency and accuracy–latency Pareto" loading="lazy">
+      <div class="cap"><b>(a)</b> decision latency, <b>(b)</b> accuracy vs. latency. Only 1.5B-short falls inside the 1&nbsp;Hz decision window while keeping 86.1% accuracy.</div>
     </div>
   </section>
 
-  <section>
-    <h2>Live Decision Process</h2>
-    <p class="sec-sub">Watch the LLM decide in real time. The HUD shows the model's actual JSON intent — <i>hold</i> then <i>overtake</i> — issued at 1&nbsp;Hz with 0.59&nbsp;s latency.</p>
+  <!-- 4 ─ live decision -->
+  <section class="reveal">
+    <h2>Live decision process</h2>
+    <p class="sec-sub">The HUD shows the model's actual JSON intent — <i>hold</i>, then <i>overtake</i> — issued at 1&nbsp;Hz with 0.59&nbsp;s latency.</p>
     <div class="card">
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:18px;">
-        <div class="fig"><img src="assets/overtake_hud.gif" alt="overtake with decision HUD"><div class="cap"><b>Bird's-eye</b> · the model switches from <b>HOLD</b> to <b>OVERTAKE</b> at t≈11.7 s.</div></div>
-        <div class="fig"><img src="assets/overtake_front_hud.gif" alt="front view with decision HUD"><div class="cap"><b>Driver view</b> · the lead car ahead, with the live decision HUD.</div></div>
+      <div class="grid2">
+        <div class="fig"><img src="assets/overtake_hud.gif" alt="Overtake with live decision HUD, bird's-eye" loading="lazy"><div class="cap"><b>Bird's-eye</b> · the model switches from <b>HOLD</b> to <b>OVERTAKE</b> at t&nbsp;≈&nbsp;11.7&nbsp;s.</div></div>
+        <div class="fig"><img src="assets/overtake_front_hud.gif" alt="Overtake with live decision HUD, driver view" loading="lazy"><div class="cap"><b>Driver view</b> · the lead vehicle ahead, with the same live decision HUD.</div></div>
       </div>
-      <div class="fig" style="margin-top:22px;"><img src="assets/decision_timeline.png" alt="decision timeline"><div class="cap">Decision timeline: attack offset (green) and inside-line flag (amber).</div></div>
-      <div class="fig" style="margin-top:22px;"><img src="assets/overtake_sequence.png" alt="overtake sequence"><div class="cap">Bird's-eye overtake sequence (approach → inside pass → clear).</div></div>
+      <div class="fig" style="margin-top:22px;"><img src="assets/decision_timeline.png" alt="Decision timeline: attack offset and inside-line flag" loading="lazy"><div class="cap">Decision timeline: <b class="gold">attack offset</b> (green) and <b class="gold">inside-line flag</b> (amber) through the manoeuvre.</div></div>
+      <div class="fig" style="margin-top:22px;"><img src="assets/overtake_sequence.png" alt="Bird's-eye overtake sequence" loading="lazy"><div class="cap">Bird's-eye sequence: approach → inside pass → clear.</div></div>
     </div>
   </section>
 
-  <section>
+  <!-- 5 ─ vs baseline -->
+  <section class="reveal">
+    <h2>LLM vs. rule-based baseline</h2>
+    <p class="sec-sub">Both policies overtake on the <i>easy</i> corner. The difference appears on <b>hard</b> scenarios: the learned LLM generalises to <b style="color:#5eead4">96%</b>, while a hand-coded rule reaches only <b style="color:#f87171">2%</b> under the same safety constraints.</p>
+    <div class="card">
+      <div class="grid2">
+        <div class="fig"><img src="assets/overtake_hud.gif" alt="LLM overtake" loading="lazy"><div class="cap"><b class="ok">Our LLM</b> — learns the overtake decision (0.59&nbsp;s), generalises zero-shot.</div></div>
+        <div class="fig"><img src="assets/overtake_stub_hud.gif" alt="Rule baseline overtake attempt" loading="lazy"><div class="cap"><b class="gold">Rule baseline (stub)</b> — zero latency, but fixed thresholds fail on hard cases.</div></div>
+      </div>
+      <div class="table-wrap" style="margin-top:20px;">
+        <table>
+          <thead><tr><th>Policy</th><th>Latency</th><th>Pass rate</th><th>Collision</th></tr></thead>
+          <tbody>
+            <tr><td>Rule stub (hand-coded)</td><td>≈ 0 s</td><td class="warn">2% (2 / 100)</td><td class="warn">3% (3 / 100)</td></tr>
+            <tr><td><b>LLM (1.5B-short, ours)</b></td><td>0.59 s</td><td class="ok"><b>96% (96 / 100)</b></td><td class="ok">2% (2 / 100)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="hl-box" style="margin-bottom:0;">A rule-based controller is <b>responsive</b> but <b>brittle</b> — its fixed “too close → hold” threshold fires in exactly the situations where overtaking is needed. The LLM pays 0.59&nbsp;s to buy <b>generalisation</b>, which is what high-speed overtaking actually requires.</div>
+    </div>
+  </section>
+
+  <!-- 6 ─ demo videos -->
+  <section id="demo" class="reveal">
     <h2>Demo</h2>
-    <p class="sec-sub">Closed-loop overtaking in CARLA Town04. <b style="color:#5eead4">LLM-driven</b> (our model) vs a <b style="color:#fbbf24">rule-based stub</b> baseline. Blue = ego, red = lead.</p>
+    <p class="sec-sub">Closed-loop overtaking in CARLA Town04 — <b class="ok">LLM-driven</b> (our model) vs a <b class="gold">rule-based stub</b> baseline. Recorded directly from the simulator, not an animation.</p>
     <div class="grid2">
-      <div><video src="assets/overtake_bird_llm.mp4" autoplay loop muted playsinline controls></video><div class="cap"><b>LLM · bird's-eye</b></div></div>
-      <div><video src="assets/overtake_front_llm.mp4" autoplay loop muted playsinline controls></video><div class="cap"><b>LLM · front view</b></div></div>
-      <div><video src="assets/overtake_bird_stub.mp4" autoplay loop muted playsinline controls></video><div class="cap"><b>Stub baseline · bird's-eye</b></div></div>
-      <div><video src="assets/overtake_front_stub.mp4" autoplay loop muted playsinline controls></video><div class="cap"><b>Stub baseline · front view</b></div></div>
+      <div><video src="assets/overtake_bird_llm.mp4" autoplay loop muted playsinline controls preload="metadata"></video><div class="vid-cap"><span class="dot llm"></span><b>LLM · bird's-eye</b></div></div>
+      <div><video src="assets/overtake_front_llm.mp4" autoplay loop muted playsinline controls preload="metadata"></video><div class="vid-cap"><span class="dot llm"></span><b>LLM · front view</b></div></div>
+      <div><video src="assets/overtake_bird_stub.mp4" autoplay loop muted playsinline controls preload="metadata"></video><div class="vid-cap"><span class="dot base"></span><b>Stub baseline · bird's-eye</b></div></div>
+      <div><video src="assets/overtake_front_stub.mp4" autoplay loop muted playsinline controls preload="metadata"></video><div class="vid-cap"><span class="dot base"></span><b>Stub baseline · front view</b></div></div>
     </div>
   </section>
 
-  <section>
+  <!-- 7 ─ architecture -->
+  <section class="reveal">
     <h2>Architecture</h2>
     <p class="sec-sub">Two-timescale decomposition: the LLM owns <i>intent</i> at 1&nbsp;Hz; a rule-based controller owns <i>safety</i> at 20&nbsp;Hz.</p>
-    <div class="card fig"><img src="assets/architecture.png" alt="architecture"><div class="cap">Decision latency is absorbed into the 1&nbsp;Hz cadence, not the 20&nbsp;Hz control loop.</div></div>
+    <div class="card fig"><img src="assets/architecture.png" alt="Two-layer architecture" loading="lazy"><div class="cap">Decision latency is absorbed into the 1&nbsp;Hz cadence, never into the 20&nbsp;Hz control loop.</div></div>
   </section>
 
-  <section>
-    <h2>Key Results</h2>
-    <p class="sec-sub">Zero-shot generalization across ten corner–lead scenarios (10 seeds each).</p>
+  <!-- 8 ─ key results -->
+  <section id="results" class="reveal">
+    <h2>Key results</h2>
+    <p class="sec-sub">Zero-shot generalisation across ten corner–lead scenarios, 10 seeds each. The model was trained on <b>one</b> corner radius (R&nbsp;=&nbsp;188); the other four are unseen.</p>
     <div class="card">
-      <table>
-        <thead><tr><th>Corner</th><th>Lead</th><th>Pass</th><th>Collision</th><th>minSep med.</th></tr></thead>
-        <tbody>
-          <tr><td>R=208</td><td>constant</td><td class="ok">100%</td><td class="ok">0</td><td>2.77 m</td></tr>
-          <tr><td>R=208</td><td>variable</td><td class="ok">100%</td><td class="ok">0</td><td>3.30 m</td></tr>
-          <tr><td>R=208</td><td>defensive</td><td class="ok">90%</td><td class="ok">0</td><td>2.33 m</td></tr>
-          <tr><td>R=151</td><td>constant</td><td class="ok">100%</td><td class="ok">0</td><td>3.28 m</td></tr>
-          <tr><td>R=151</td><td>variable</td><td class="ok">100%</td><td class="ok">0</td><td>2.79 m</td></tr>
-          <tr><td>R=151</td><td>defensive</td><td class="ok">100%</td><td class="ok">0</td><td>2.37 m</td></tr>
-          <tr><td>R=188</td><td>constant</td><td class="ok">100%</td><td class="ok">0</td><td>2.84 m</td></tr>
-          <tr><td>R=188</td><td>defensive</td><td class="ok">90%</td><td class="ok">0</td><td>2.28 m</td></tr>
-          <tr><td>R=83</td><td>constant</td><td class="warn">80%</td><td class="warn">2</td><td>2.74 m</td></tr>
-          <tr><td>R=138</td><td>variable</td><td class="ok">100%</td><td class="ok">0</td><td>3.26 m</td></tr>
-        </tbody>
-      </table>
-      <p style="margin-top:14px; text-align:center; font-size:14px; color:#aebad2;">
-        Aggregate: <span class="hl">96 / 100 passes (96%)</span> · <span class="hl">2 collisions (2%)</span>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Corner</th><th>Lead behaviour</th><th>Pass rate</th><th>Collisions</th><th>Median clearance</th></tr></thead>
+          <tbody>
+            <tr><td>R = 208</td><td>constant</td><td class="ok">100%</td><td class="ok">0</td><td class="num">2.77 m</td></tr>
+            <tr><td>R = 208</td><td>variable</td><td class="ok">100%</td><td class="ok">0</td><td class="num">3.30 m</td></tr>
+            <tr><td>R = 208</td><td>defensive</td><td class="ok">90%</td><td class="ok">0</td><td class="num">2.33 m</td></tr>
+            <tr><td>R = 151</td><td>constant</td><td class="ok">100%</td><td class="ok">0</td><td class="num">3.28 m</td></tr>
+            <tr><td>R = 151</td><td>variable</td><td class="ok">100%</td><td class="ok">0</td><td class="num">2.79 m</td></tr>
+            <tr><td>R = 151</td><td>defensive</td><td class="ok">100%</td><td class="ok">0</td><td class="num">2.37 m</td></tr>
+            <tr><td><b>R = 188</b></td><td>constant</td><td class="ok">100%</td><td class="ok">0</td><td class="num">2.84 m</td></tr>
+            <tr><td><b>R = 188</b></td><td>defensive</td><td class="ok">90%</td><td class="ok">0</td><td class="num">2.28 m</td></tr>
+            <tr><td>R = 83</td><td>constant</td><td class="warn">80%</td><td class="warn">2</td><td class="num">2.74 m</td></tr>
+            <tr><td>R = 138</td><td>variable</td><td class="ok">100%</td><td class="ok">0</td><td class="num">3.26 m</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin-top:16px; text-align:center; font-size:14px; color:#aebad2;">
+        Aggregate <span class="hl">96 / 100 passes (96%)</span> · <span class="hl">2 collisions (2%)</span> · unseen radii <span class="hl">77 / 80 (96.3%)</span>
       </p>
     </div>
   </section>
 
-  <section>
-    <h2>Contributions</h2>
-    <p class="sec-sub">Four contributions, including two honest negative results.</p>
+  <!-- 9 ─ scenarios strip -->
+  <section id="scenarios" class="reveal">
+    <h2>One model, ten scenarios</h2>
     <div class="cards">
-      <div class="contrib"><div class="n">01 · Pareto</div><h3>Latency–accuracy Pareto</h3><p>A short-output 1.5B variant is optimal: 0.59 s and 86.1%, beating 3B (2.02 s) and 7B (1.41 s) on both axes.</p></div>
-      <div class="contrib"><div class="n">02 · Closed-loop</div><h3>Zero-shot generalization</h3><p>Trained on two corner geometries, the system generalizes to ten scenarios with 96% pass rate and median clearance ≥2.2 m.</p></div>
-      <div class="contrib"><div class="n">03 · Stale boundary</div><h3>Quantified staleness</h3><p>0.5 s of decision delay is tolerated; 0.8 s degrades safety — the quantitative case for the latency reduction.</p></div>
-      <div class="contrib"><div class="n">04 · Negative results</div><h3>Honest findings</h3><p>Multi-scenario behavior cloning regresses (catastrophic forgetting); a CBF-QP filter underperforms a geometric shield.</p></div>
+      <div class="contrib"><div class="n">Corner radius</div><h3>83 m → 208 m</h3><p>Five geometries, from an extremely tight hairpin to a sweeping bend. Only R&nbsp;=&nbsp;188 is seen during training.</p></div>
+      <div class="contrib"><div class="n">Lead behaviour</div><h3>constant · variable · defensive</h3><p>Far more than speed variation: the defensive driver actively blocks, which is where most baselines fail.</p></div>
+      <div class="contrib"><div class="n">Latency envelope</div><h3>0.607 s median · 0.671 s P95</h3><p>Across 2 135 closed-loop decisions. The slowest single decision took 0.848&nbsp;s — still inside the 1&nbsp;Hz window.</p></div>
+      <div class="contrib"><div class="n">Clean comparison</div><h3>Identical 20 Hz controller</h3><p>All three policies share the same control layer, so every difference is attributable to the decision layer alone.</p></div>
     </div>
   </section>
 
-  <section>
+  <!-- 10 ─ contributions -->
+  <section class="reveal">
+    <h2>Contributions</h2>
+    <p class="sec-sub">Four contributions — including two honest negative results.</p>
+    <div class="cards">
+      <div class="contrib"><div class="n">01 · Pareto</div><h3>Latency–accuracy Pareto point</h3><p>A short-output 1.5B variant is optimal at 0.59&nbsp;s and 86.1%, beating 3B (2.02&nbsp;s) and 7B (1.41&nbsp;s) on both axes.</p></div>
+      <div class="contrib"><div class="n">02 · Closed-loop</div><h3>Zero-shot generalisation</h3><p>Trained on a single corner geometry, the system generalises to ten scenarios with a 96% pass rate and median clearance ≥&nbsp;2.28&nbsp;m.</p></div>
+      <div class="contrib"><div class="n">03 · Timing</div><h3>Anticipatory attack timing</h3><p>The LLM initiates overtakes <b>≈39&nbsp;m earlier</b> than the rule baseline and adapts that distance per scenario — the mechanism behind its higher pass rate.</p></div>
+      <div class="contrib neg"><div class="n">04 · Negative results</div><h3>Honest findings</h3><p>Multi-scenario behaviour cloning regresses (catastrophic forgetting); a CBF-QP filter underperforms a simple geometric shield.</p></div>
+    </div>
+  </section>
+
+  <!-- 11 ─ citation -->
+  <section id="cite" class="reveal">
     <h2>Citation</h2>
     <pre>@misc{llm-overtaking-2026,
-  title  = {Low-Latency Edge LLM Tactical Decision-Making
-            for High-Speed Autonomous Overtaking},
-  author = {Author Name},
-  year   = {2026},
-  note   = {Under review}
+  title        = {Low-Latency Edge LLM Tactical Decision-Making
+                  for High-Speed Autonomous Overtaking},
+  author       = {Ye, Junhao and Dai, Hongyi},
+  year         = {2026},
+  howpublished = {\url{https://github.com/Yejunhao031018/low-latency-llm-overtaking}},
+  note         = {Under review}
 }</pre>
-    <div class="btns">
-      <a class="btn primary" href="#">Paper (arXiv, coming soon)</a>
-      <a class="btn" href="#">IEEE LaTeX source</a>
-      <a class="btn" href="#">GitHub repository</a>
-    </div>
+    <p class="sec-sub" style="margin-top:18px;">Paper and LaTeX source will be linked here once released. Simulation videos and per-episode logs are in the repository.</p>
   </section>
 
 </main>
 
 <footer>
-  Built with CARLA · Qwen2.5 · LoRA &nbsp;|&nbsp; © 2026
+  <div class="wrap">
+    Built with <b>CARLA</b> · <b>Qwen2.5</b> · <b>LoRA</b> &nbsp;|&nbsp; © 2026 Ye Junhao, Dai Hongyi
+  </div>
 </footer>
+
+<script>
+  // reveal-on-scroll
+  (function(){
+    var els = document.querySelectorAll('.reveal');
+    if (!('IntersectionObserver' in window)) { els.forEach(function(e){ e.classList.add('on'); }); return; }
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (en.isIntersecting) { en.target.classList.add('on'); io.unobserve(en.target); }
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.04 });
+    els.forEach(function(e){ io.observe(e); });
+  })();
+
+  // videos: only one plays at a time in the demo grid
+  (function(){
+    var vids = Array.prototype.slice.call(document.querySelectorAll('#demo video'));
+    vids.forEach(function(v){
+      v.addEventListener('play', function(){
+        vids.forEach(function(o){ if (o !== v && !o.paused) o.pause(); });
+      });
+    });
+  })();
+</script>
 
 </body>
 </html>

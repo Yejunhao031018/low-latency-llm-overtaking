@@ -51,7 +51,7 @@ def _select_records(records, max_states):
 
 
 def label_dataset(root=OUT_DEFAULT, max_states=20, horizon=4.0,
-                  out_path=None, episode_filter=None, port=2000):
+                  out_path=None, episode_filter=None, port=2000, max_coll=10):
     client = carla.Client("127.0.0.1", port)
     client.set_timeout(30.0)
     world = client.get_world()
@@ -70,7 +70,7 @@ def label_dataset(root=OUT_DEFAULT, max_states=20, horizon=4.0,
         for edir in episode_dirs:
             summary = _load_json(os.path.join(edir, "summary.json"), {})
             coll = summary.get("outcome", {}).get("collisions", {}) or {}
-            if sum(int(v) for v in coll.values()) > 10:
+            if sum(int(v) for v in coll.values()) > max_coll:
                 print("skip corrupted/colliding episode:", os.path.basename(edir), coll)
                 continue
             cfg = summary.get("config") or {}
@@ -123,9 +123,12 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--episode", default=None, help="substring filter on episode id")
     ap.add_argument("--port", type=int, default=int(os.environ.get("CARLA_PORT", "2000")))
+    ap.add_argument("--max-collision-ticks", type=int, default=10,
+                    help="skip episodes whose total collision ticks exceed this")
     args = ap.parse_args()
     label_dataset(args.dataset, args.max_states, args.horizon,
-                  args.out, args.episode, args.port)
+                  args.out, args.episode, args.port,
+                  max_coll=args.max_collision_ticks)
 
 
 if __name__ == "__main__":

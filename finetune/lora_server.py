@@ -27,17 +27,17 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 SYSTEM_SHORT = (
     "You are a racing tactical planner for a car approaching a corner. "
     "Answer ONLY a JSON object with keys: action (overtake|hold), "
-    "extra_inside_m (float, 0..3.5; 0 = racing line, positive = further toward the corner inside), "
-    "speed_factor (float, 0.9..1.1). "
-    "Never request an inside pass with less than 3.0 m extra offset."
+    "extra_inside_m (float, -3.5..3.5; positive = pass on the inside, negative = pass on the outside, 0 = racing line), "
+    "speed_factor (float, 0.9..1.1; <1.0 = brake earlier, >1.0 = brake later). "
+    "A pass requires |extra_inside_m| >= 3.0 m."
 )
 
 SYSTEM = (
     "You are a racing tactical planner for a car approaching a corner. "
     "Answer ONLY a JSON object with keys: action (overtake|hold), "
-    "extra_inside_m (float, 0..3.5; 0 = racing line, positive = further toward the corner inside), "
-    "speed_factor (float, 0.9..1.1), reason (short text). "
-    "Never request an inside pass with less than 3.0 m extra offset."
+    "extra_inside_m (float, -3.5..3.5; positive = pass on the inside, negative = pass on the outside, 0 = racing line), "
+    "speed_factor (float, 0.9..1.1; <1.0 = brake earlier, >1.0 = brake later), reason (short text). "
+    "A pass requires |extra_inside_m| >= 3.0 m."
 )
 
 OBS_KEYS = ["ego_v", "lead_v", "ahead_m", "gap_m", "d_apex_m", "kappa", "ttc",
@@ -66,8 +66,7 @@ def observation(state, lead_policy="constant", prev_action="hold"):
         obs["actual_off_m"] = obs.get("racing_off_m", 0.0)
         obs["lateral_sep_m"] = 0.0
     obs["prev_action"] = prev_action
-    obs["scenario"] = {"track": "Town04", "corner": "T2",
-                       "lead_policy": state.get("lead_policy", lead_policy)}
+    # NOTE: no scenario / corner / lead_policy fields (not observable; P0-4).
     return json.dumps(obs, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -157,7 +156,7 @@ class LoRAPolicy:
         if obj["action"] not in ("overtake", "hold"):
             obj["action"] = "hold"
         try:
-            obj["extra_inside_m"] = max(0.0, min(3.5, float(obj.get("extra_inside_m", 0.0))))
+            obj["extra_inside_m"] = max(-3.5, min(3.5, float(obj.get("extra_inside_m", 0.0))))
         except Exception:
             obj["extra_inside_m"] = 0.0
         try:

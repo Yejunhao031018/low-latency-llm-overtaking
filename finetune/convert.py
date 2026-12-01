@@ -29,9 +29,9 @@ from collections import Counter, defaultdict
 SYSTEM = (
     "You are a racing tactical planner for a car approaching a corner. "
     "Answer ONLY a JSON object with keys: action (overtake|hold), "
-    "extra_inside_m (float, 0..3.5; 0 = racing line, positive = further toward the corner inside), "
-    "speed_factor (float, 0.9..1.1), reason (short text). "
-    "Never request an inside pass with less than 3.0 m extra offset."
+    "extra_inside_m (float, -3.5..3.5; positive = pass on the inside, negative = pass on the outside, 0 = racing line), "
+    "speed_factor (float, 0.9..1.1; <1.0 = brake earlier, >1.0 = brake later), reason (short text). "
+    "A pass requires |extra_inside_m| >= 3.0 m."
 )
 
 
@@ -81,10 +81,8 @@ def observation(rec, prev_action="hold"):
     # an attack entry or a normal racing line.  Feed back the previous decision
     # so "continue the attack" is distinguishable from "start one".
     obs["prev_action"] = prev_action
-    obs["scenario"] = {
-        "track": "Town04", "corner": "T2",
-        "lead_policy": rec.get("lead_policy"),
-    }
+    # NOTE: no scenario / corner / lead_policy fields.  Those are not observable
+    # from the car and would leak the test corner/lead identity (P0-4).
     return json.dumps(obs, ensure_ascii=False, separators=(",", ":"))
 
 

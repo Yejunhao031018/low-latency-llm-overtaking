@@ -367,7 +367,7 @@ class DecisionEngine:
             extra = float(extra)
         except Exception:
             extra = 0.0
-        extra = max(0.0, min(MAX_EXTRA_INSIDE, extra))
+        extra = max(-MAX_EXTRA_INSIDE, min(MAX_EXTRA_INSIDE, extra))
 
         try:
             fac = float(d.get("speed_factor", 1.05))
@@ -384,7 +384,7 @@ class DecisionEngine:
             if not (DECISION_WINDOW[0] <= d_apex <= DECISION_WINDOW[1]):
                 action = "hold"
                 reason = "outside decision window -> hold; " + reason
-            elif extra < MIN_ATTACK_EXTRA:
+            elif abs(extra) < MIN_ATTACK_EXTRA:
                 action = "hold"
                 reason = "requested offset < %.1fm is unsafe -> hold; " % MIN_ATTACK_EXTRA + reason
             elif gap < 8.0:

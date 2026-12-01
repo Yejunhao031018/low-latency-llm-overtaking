@@ -27,10 +27,10 @@ ax.text(0, -1.5, "t = 0\nsituation observed", ha="center", va="top", fontsize=8,
 
 # car positions at decision arrival
 cars = [
-    (17.7, "0.59 s\n(ours, 1.5B-short)", "#0ea5e9", True),
-    (42.3, "1.41 s\n(7B)", "#64748b", False),
-    (60.6, "2.02 s\n(3B)", "#64748b", False),
-    (105.0, "3.5 s\n(cloud GPT-4)", "#b91c1c", False),
+    (17.7, "0.59 s\n(ours, 1.5B-short)", "#0072B2", True),
+    (42.3, "1.41 s\n(7B)", "#8c8c8c", False),
+    (60.6, "2.02 s\n(3B)", "#8c8c8c", False),
+    (105.0, "3.5 s\n(cloud GPT-4)", "#D55E00", False),
 ]
 for x, label, color, ours in cars:
     ax.add_patch(Rectangle((x - 0.55, -0.42), 1.1, 0.84, facecolor=color,

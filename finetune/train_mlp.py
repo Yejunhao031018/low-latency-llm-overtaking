@@ -31,6 +31,9 @@ def feature_vector(user_obj):
         except Exception:
             return default
     side = 1.0 if user_obj.get("inside_side", "right") == "right" else -1.0
+    # temporal memory: previous tactical action (fair comparison with the LLM,
+    # whose observation also carries prev_action)
+    prev = 1.0 if user_obj.get("prev_action", "hold") == "overtake" else 0.0
     return np.array([
         g("ego_v") / 40.0,
         g("lead_v") / 40.0,
@@ -44,6 +47,7 @@ def feature_vector(user_obj):
         g("actual_extra_m") / 7.0,
         g("lateral_sep_m") / 7.0,
         side,
+        prev,
     ], dtype=np.float64)
 
 

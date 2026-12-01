@@ -25,6 +25,7 @@ venv/
 .vscode/
 
 # Local scratch / internal working notes (not part of the public repo)
+HANDOFF_SUMMARY.md
 RESUME.md
 MORNING_SUMMARY.md
 NIGHT_LOG.md
@@ -36,6 +37,8 @@ PAPER_PLAN_V2.md
 CONTROL_EXPERIMENTS.md
 COUPLED_MPC.md
 LATENCY_EXPERIMENT.md
+DECISION_MEMO.md
+result_race.json
 paper_abstract.md
 paper_intro.md
 paper_method.md
@@ -48,3 +51,17 @@ paper/outline.md
 paper/technical_route.md
 paper/experiment_matrix.md
 paper/README.md
+
+# Superseded deck versions and one-off generators
+!低延迟LLM超车_答辩版.pptx
+低延迟LLM超车_课程展示.pptx
+低延迟LLM超车_课堂展示.pptx
+异常前车超车决策_课程展示.pptx
+scripts/expand_notes.py
+scripts/expand_notes_success.py
+scripts/make_ppt.py
+scripts/make_ppt_success.py
+scripts/make_ppt_v2.py
+scripts/figures/make_architecture_fig.py
+scripts/figures/make_architecture_v2.py
+paper/paper_ieee_v1_backup.tex

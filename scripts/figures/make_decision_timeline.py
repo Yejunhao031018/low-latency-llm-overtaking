@@ -24,19 +24,19 @@ fig, ax = plt.subplots(figsize=(8.4, 3.4), dpi=160)
 
 # decision bands: overtake region
 overtake = np.array([1 if a == "overtake" else 0 for a in act], dtype=float)
-ax.fill_between(t, 0, 3.8, where=overtake > 0.5, color="#0ea5e9", alpha=0.10, zorder=0)
+ax.fill_between(t, 0, 3.8, where=overtake > 0.5, color="#0072B2", alpha=0.10, zorder=0)
 
-ax.plot(t, extra, color="#0f766e", lw=2.2, zorder=3, label="attack offset  extra_inside_m")
-ax.plot(t, inside, color="#f59e0b", lw=1.4, ls="--", zorder=2, alpha=0.8,
+ax.plot(t, extra, color="#009E73", lw=2.2, zorder=3, label="attack offset  extra_inside_m")
+ax.plot(t, inside, color="#E69F00", lw=1.4, ls="--", zorder=2, alpha=0.85,
         label="inside-line flag")
 
 # key events
-ax.axvline(11.7, color="#2563eb", lw=1.0, ls=":", alpha=0.7)
+ax.axvline(11.7, color="#0072B2", lw=1.0, ls=":", alpha=0.7)
 ax.text(11.7, 3.95, "LLM: overtake\n(t=11.7 s)", ha="center", va="bottom",
-        fontsize=9, color="#2563eb", fontweight="bold")
-ax.axvline(18.7, color="#16a34a", lw=1.0, ls=":", alpha=0.7)
+        fontsize=9, color="#0072B2", fontweight="bold")
+ax.axvline(18.7, color="#009E73", lw=1.0, ls=":", alpha=0.7)
 ax.text(18.7, 3.95, "pass complete\n(t=18.7 s)", ha="center", va="bottom",
-        fontsize=9, color="#16a34a", fontweight="bold")
+        fontsize=9, color="#009E73", fontweight="bold")
 
 ax.set_xlim(0, 25)
 ax.set_ylim(0, 4.3)

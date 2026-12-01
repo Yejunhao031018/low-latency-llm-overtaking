@@ -13,15 +13,15 @@ import os
 
 SYS_LONG = ("You are a racing tactical planner for a car approaching a corner. "
             "Answer ONLY a JSON object with keys: action (overtake|hold), "
-            "extra_inside_m (float, 0..3.5; 0 = racing line, positive = further toward the corner inside), "
-            "speed_factor (float, 0.9..1.1), reason (short text). "
-            "Never request an inside pass with less than 3.0 m extra offset.")
+            "extra_inside_m (float, -3.5..3.5; positive = pass on the inside, negative = pass on the outside, 0 = racing line), "
+            "speed_factor (float, 0.9..1.1; <1.0 = brake earlier, >1.0 = brake later), reason (short text). "
+            "A pass requires |extra_inside_m| >= 3.0 m.")
 
 SYS_SHORT = ("You are a racing tactical planner for a car approaching a corner. "
              "Answer ONLY a JSON object with keys: action (overtake|hold), "
-             "extra_inside_m (float, 0..3.5; 0 = racing line, positive = further toward the corner inside), "
-             "speed_factor (float, 0.9..1.1). "
-             "Never request an inside pass with less than 3.0 m extra offset.")
+             "extra_inside_m (float, -3.5..3.5; positive = pass on the inside, negative = pass on the outside, 0 = racing line), "
+             "speed_factor (float, 0.9..1.1; <1.0 = brake earlier, >1.0 = brake later). "
+             "A pass requires |extra_inside_m| >= 3.0 m.")
 
 
 def main():

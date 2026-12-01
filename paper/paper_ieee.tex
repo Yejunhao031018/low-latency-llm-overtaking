@@ -34,18 +34,21 @@ travel --- the decision arrives after the scene it describes has vanished. We
 argue that the LLM should act only as a \emph{low-frequency tactical} layer ---
 issuing coarse overtake/hold intents --- while a classical 20~Hz controller
 handles trajectory tracking and safety. Under this decomposition we fine-tune a
-Qwen2.5-1.5B model with LoRA and show that a short-output variant reaches a
-decision latency of \textbf{0.59~s} on a consumer 8~GB GPU, roughly an order of
-magnitude faster than cloud-API baselines, while retaining 86.1\% decision
-accuracy --- the Pareto-optimal point among 0.5B--7B alternatives. In
-closed-loop CARLA experiments the system completes overtakes with 95--100\%
-pass rate, 0--2\% collision, and median lateral clearance $\geq$2.2~m across ten
-corner--lead scenarios, generalizing \emph{zero-shot} from training on only two
-corner geometries. We additionally report two honest negative results:
-fine-tuning on multi-scenario rule-expert data \emph{regresses} closed-loop
-performance via catastrophic forgetting, and a CBF-QP safety filter
-underperforms a simple geometric shield. Our results establish a quantified
-latency--safety boundary for embedding LLMs in high-speed driving.
+Qwen2.5-1.5B model with LoRA; a short-output variant reaches a decision latency
+of \textbf{0.59--0.64~s} on a consumer 8~GB GPU --- sub-second versus
+multi-second cloud decisions --- while retaining 91.6\% action accuracy on our
+held-out test set (binary hold/overtake; the model emits only these two
+classes). In closed-loop CARLA experiments the system completes overtakes with
+96/100 passes on ten corner--lead scenarios (80--100\% per scenario; 97.5\% on
+eight \emph{unseen-radius} scenarios, 95\% in-distribution) and 2/100
+collisions. Our central finding is about \emph{timing}, not raw accuracy: from a
+handful of counterfactual labels the LLM learns to initiate the attack about
+39~m (1.3~s) earlier than a hand-coded rule or a behavior-cloned MLP, which the
+clearance gate requires to complete the pass; a fair MLP matches the LLM to
+within 1.7 binary-accuracy points yet fails in closed loop. We also report
+honest negative results: multi-scenario behavior cloning regresses via
+catastrophic forgetting, and a CBF-QP filter underperforms a simple geometric
+shield.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -86,22 +89,28 @@ trajectory tracking and safety. Under this decomposition, decision latency is
 absorbed into the decision \emph{cadence} rather than the control loop: a
 sub-second decision is tolerable, whereas a multi-second one is stale (we
 quantify this boundary in Sec.~\ref{sec:stale}). This insight lets us replace
-the cloud model with a \emph{small, locally fine-tuned} LLM, turning an
-order-of-magnitude latency reduction from a nice-to-have into the enabling
+the cloud model with a \emph{small, locally fine-tuned} LLM, turning a
+multi-fold latency reduction from a nice-to-have into the enabling
 condition for real-time use.
 
 Concretely, we fine-tune Qwen2.5-1.5B with LoRA on a single consumer 8~GB GPU
 and study high-speed overtaking on a closed CARLA ring. Our contributions are:
 \begin{enumerate}
-\item \textbf{A latency--accuracy Pareto characterization} across 0.5B--7B
-models, showing that a short-output 1.5B variant is the optimal operating point
-(0.59~s, 86.1\%), outperforming 3B (2.02~s, 71.3\%) and 7B (1.41~s, 69.6\%) on
-\emph{both} axes, because the larger models cannot be adequately fine-tuned
-within the memory budget.
+\item \textbf{A latency--accuracy characterization} across 0.5B--7B models on a
+common pilot test set (0.59~s / 86.1\% for the 1.5B-short pilot, vs 2.02~s /
+71.3\% for 3B and 1.41~s / 69.6\% for 7B), and a final 1.5B-short model at
+0.59--0.64~s / 91.6\% on its own held-out test set. Larger models are not
+adequately fine-tunable within an 8~GB budget.
 \item \textbf{A closed-loop evaluation} in CARLA in which the system completes
-overtakes with 95--100\% pass rate and median clearance $\geq$2.2~m across ten
-corner--lead scenarios, generalizing \emph{zero-shot} from training on only two
-corner geometries.
+96/100 overtakes (80--100\% per scenario) across ten corner--lead scenarios,
+with 97.5\% on eight \emph{unseen-radius} scenarios and 95\% in-distribution;
+the training set covers a single corner radius (R=188) in both travel
+directions.
+\item \textbf{A generalization-vs-responsiveness analysis} showing that a
+hand-coded rule controller, despite zero inference latency, fails to overtake
+under safety constraints (2\% pass rate), whereas the learned LLM generalizes to
+96\% --- the quantitative case for \emph{why} a learned top-level controller is
+needed for high-speed overtaking despite its 0.59~s latency.
 \item \textbf{A quantified stale-latency boundary} showing that 0.5~s of
 decision delay is tolerated while 0.8~s degrades safety --- the quantitative
 justification for the latency reduction.
@@ -114,24 +123,57 @@ shield.
 
 \section{Related Work}
 \subsection{LLMs for Autonomous Driving}
-LanguageMPC \cite{sha2023languagempc} employs GPT-4 as a decision-making
-component: it devises cognitive pathways for reasoning over human commonsense
-and translates LLM decisions into low-level control. It demonstrates that LLMs
-\emph{can} make driving decisions, but relies on cloud inference and does not
-report timing, so it cannot close a real-time loop. DriveGPT4
-\cite{xu2023drivegpt4} produces interpretable end-to-end outputs via a
-vision-language model, prioritizing explainability over latency. A broader line
-of work applies LLMs to scene understanding, visual question answering, or
-offline/single-step planning; none addresses the latency required for
-high-speed, safety-critical control. Our positioning: we treat the LLM as a
-low-frequency tactical layer and show that a 1.5B local model is fast enough
-(0.59~s) for real-time use --- an order of magnitude faster than the cloud-API
-paradigm --- while safety-critical tracking remains rule-based.
+A first line of work positions LLMs as \emph{decision makers}.
+LanguageMPC \cite{sha2023languagempc} devises ``cognitive pathways'' and uses
+GPT-4 to reason over human commonsense, then translates the LLM's decisions into
+low-level control; it shows that LLMs \emph{can} make driving decisions, but
+relies on cloud inference and does not report timing, so it cannot close a
+real-time loop. GPT-Driver \cite{mao2023gptdriver} and Agent-Driver
+\cite{mao2023agentdriver} cast the LLM as a cognitive agent with tool access and
+a memory module, improving motion-planning quality on nuScenes, but again rely
+on cloud LLMs and do not address latency. DiLu \cite{wen2023dilu} adds a memory
+module of accumulated driving knowledge and uses an LLM for
+reasoning-and-decision over it, again in an offline, non-real-time setting.
+SurrealDriver \cite{jin2023surreal} distills human driving-thinking data into a
+generative driver agent, but targets general behavior rather than
+safety-critical timing.
+
+A second line uses vision-language models for end-to-end control. DriveGPT4
+\cite{xu2023drivegpt4} produces interpretable end-to-end driving outputs from
+video; DriveVLM \cite{tian2024drivevlm} couples a vision-language model with a
+trajectory planner; LMDrive \cite{shao2024lmdrive} closes the loop with a
+language model driving in CARLA; DriveMLM \cite{wang2024drivemlm} aligns a
+multi-modal LLM with behavioral planning states; Senna \cite{jiang2024senna}
+decouples high-level LVLM planning from low-level trajectory prediction; and
+EMMA \cite{hwang2024emma} unifies perception, planning, and control in a single
+multimodal model. These systems are larger and predominantly cloud- or
+workstation-scale, and few report end-to-end latency alongside closed-loop
+safety.
+
+A third, most recent line pushes sub-second latency. Jev-AD \cite{qu2026jevad}
+replaces text generation with a \emph{typed decision model} that answers
+predefined questions with probabilities, and pairs it with a \emph{language world
+model} that predicts other vehicles' motion; it reports 0.25~s per decision and
+2.4\% collisions in simulated highway merging and 2.8\% on replayed NGSIM (the
+underlying Jev model is advertised at 70--500~ms \cite{qu2026jevad}). We
+therefore do \emph{not} claim the lowest latency: Jev-AD is faster (0.25~s vs.\
+0.59--0.64~s) and carries an explicit world model. Our difference is the task
+(overtaking) and the finding that a \emph{timing} correction learned from a few
+counterfactual labels, rather than foresight of other vehicles, is what closes
+the gap to a rule/MLP baseline.
+
+Common to all of these is that the LLM is queried through a cloud API with
+multi-second latency, or applied offline/single-step. Few report end-to-end
+latency and closed-loop safety together for high-speed overtaking. Our
+positioning: we treat the LLM as a \emph{low-frequency tactical} layer and report
+a 1.5B local model at 0.59--0.64~s --- sub-second versus multi-second cloud
+decisions --- while safety-critical tracking remains rule-based.
 
 \subsection{Hierarchical Control and Safety}
 Classical driving stacks separate motion planning from trajectory tracking
-(pure pursuit, Stanley, LQR, MPC) and enforce safety with control barrier
-functions (CBF), QP-based filters, or set-based reachability. We adopt a
+(pure pursuit \cite{coulter1992pure}, Stanley \cite{thrun2006stanley}, LQR,
+MPC \cite{borrelli2017mpc}) and enforce safety with control barrier functions
+(CBF) \cite{ames2019cbf}, QP-based filters, or set-based reachability. We adopt a
 pure-pursuit tracking controller and a lightweight geometric \emph{signed
 shield} that brakes when the ego is alongside the lead with insufficient
 lateral clearance. We keep the shield rule-based and report, as a negative
@@ -196,9 +238,17 @@ roughly 60\% and latency by $\sim$45\% at a small accuracy cost.
 \textbf{Control layer (20~Hz).} A pure-pursuit controller tracks a racing line
 offset toward the corner inside. During an overtake it adds the attack offset
 \texttt{extra\_inside\_m}, scaled by a spatial attack window centered on the
-apex, and applies the speed factor. A \emph{signed shield} brakes when the
-longitudinal gap is below 8~m and the lateral separation is below 2.2~m while
-the ego is alongside, and caps the speed advantage over the lead at 6~m/s.
+apex, and applies the speed factor. The lateral reference is
+\begin{equation}
+o(s) \;=\; o_{\mathrm{race}}(s) \;+\; s_{\mathrm{in}} \cdot w(s) \cdot e ,
+\label{eq:off}
+\end{equation}
+where $o_{\mathrm{race}}(s)$ is the racing-line offset, $s_{\mathrm{in}}\in\{+1,-1\}$
+is the corner inside sign (right/left), $w(s)\in[0,1]$ is the attack-window
+profile that ramps in and out around the apex, and $e$ is the commanded
+\texttt{extra\_inside\_m}. A \emph{signed shield} brakes when the longitudinal
+gap is below 8~m and the lateral separation is below 2.2~m while the ego is
+alongside, and caps the speed advantage over the lead at 6~m/s.
 
 \subsection{Two Control-Layer Corrections}
 \textbf{Attack-geometry correction.} The initial attack reference summed the
@@ -223,11 +273,25 @@ demonstrations from a rule-based expert driving in CARLA. Second, and more
 importantly, \emph{counterfactual labels}: at sampled states we snapshot the
 world and roll out five candidate actions (hold; inside 3.0~m; inside 3.5~m;
 inside 3.5~m with late braking; outside 3.5~m) against the CARLA simulator for a
-short horizon, and label the state with the lowest-cost action under a cost that
-penalizes collision (weight 1000), sub-2.2~m clearance, and failed passes, while
-rewarding longitudinal progress. This lets the model learn the \emph{optimal}
-action in each state rather than the expert's demonstrated one, partially
-escaping the behavior-cloning ceiling.
+short horizon, and label the state with the lowest-cost action under
+\begin{equation}
+\begin{aligned}
+J(a) \;=\;& 1000\,\mathbf{1}[\mathrm{collision}]
++ 200\,[2.2-\mathrm{minSep}]_{+}
++ 50\,[3.0-\mathrm{minCenter}]_{+} \\
+& + 60\,\mathbf{1}[\neg\mathrm{pass}]
++ 20\,[t_{\mathrm{pass}}-1]_{+}
++ 5\,|e|
+- 0.8\,\Delta s ,
+\end{aligned}
+\label{eq:cost}
+\end{equation}
+where $[\cdot]_{+}=\max(0,\cdot)$, $\mathrm{minSep}$ is the minimum lateral
+clearance during the rollout, $\mathrm{minCenter}$ the minimum centerline
+distance, $t_{\mathrm{pass}}$ the pass time, $e$ the attack offset, and
+$\Delta s$ the longitudinal progress. This lets the model learn the
+\emph{optimal} action in each state rather than the expert's demonstrated one,
+partially escaping the behavior-cloning ceiling.
 
 \subsection{Evaluation Protocol}
 We build a closed Town04 ring with six corners (radii 45--208~m, in both left
@@ -248,8 +312,9 @@ encoding plus greedy decoding) on the local GPU.
 \subsection{Latency--Accuracy Pareto}
 \begin{table}[t]
 \centering
-\caption{Decision accuracy and end-to-end latency across model scales. The
-1.5B-short variant is the Pareto-optimal point.}
+\caption{Pilot model-scale comparison (807 training samples, 115-frame pilot
+test set). The final deployed model is the 1.5B-short-lr variant (1{,}238
+samples, 91.6\% on its own 179-frame test set).}
 \label{tab:pareto}
 \begin{tabular}{lccc}
 \toprule
@@ -278,28 +343,25 @@ Two observations follow (Fig.~\ref{fig:pareto}, Table~\ref{tab:pareto}). First,
 4-bit to fit the 8~GB budget, which degrades their accuracy below the 1.5B
 model, while their larger parameter count inflates latency. Second, the
 \emph{short-output} ablation (dropping the \texttt{reason} field) cuts latency
-from 1.08~s to 0.59~s ($-45\%$) at a cost of only 1.7 accuracy points, because
-autoregressive decoding cost scales with the number of generated tokens. The
-1.5B-short model is therefore the Pareto-optimal point: the fastest and nearly
-the most accurate.
+from 1.08~s to 0.59~s ($-45\%$) at a cost of only 1.7 accuracy points.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{distance_traveled.pdf}
-\caption{Distance traveled before the decision arrives, at highway speed
-(108~km/h, 30~m/s). Our 1.5B-short model responds in 0.59~s ($\approx$18~m);
-a cloud GPT-4 decision arrives after $\approx$105~m --- a full football field
---- by which time the overtaking window has closed.}
-\label{fig:latcomp}
-\end{figure}
-
-Fig.~\ref{fig:latcomp} makes the latency advantage concrete: at 108~km/h
-(30~m/s), the 0.59~s decision is 18~m of travel, whereas a cloud-API decision
-(3--4~s) corresponds to roughly 100~m. For high-speed overtaking, sub-second
-latency is therefore not an optimization but the \emph{enabling condition}: a
-decision that arrives 100~m late describes a scene that no longer exists. The
-1.5B-short model operates \emph{inside} the tolerable regime established in
-Sec.~\ref{sec:stale}.
+Both effects follow from the autoregressive decoding cost. A transformer
+generates output one token at a time, each requiring a full forward pass, so the
+end-to-end latency scales linearly with the number of generated tokens:
+\begin{equation}
+L \;\approx\; N_{\mathrm{tok}} \cdot \tau_{\mathrm{tok}},
+\label{eq:latency}
+\end{equation}
+where $\tau_{\mathrm{tok}}$ is the per-token latency, dominated by the model's
+parameter count. Dropping the free-text \texttt{reason} field reduces
+$N_{\mathrm{tok}}$ by roughly 60\%, hence the $\sim$45\% latency reduction at
+nearly no accuracy cost. The 1.5B-short model is therefore the Pareto-optimal
+point among the scales we evaluated: the fastest and nearly the most accurate.
+At highway speed (30~m/s), a 0.59~s decision corresponds to only 18~m of
+travel --- inside the tolerable regime established in Sec.~\ref{sec:stale} ---
+whereas a multi-second cloud decision corresponds to roughly 100~m, by which
+time the overtaking window has closed. For high-speed overtaking, sub-second
+latency is therefore the \emph{enabling condition}, not an optimization.
 
 \subsection{Closed-Loop Overtaking (20 seeds, corner R=188)}
 \begin{table}[t]
@@ -321,19 +383,17 @@ defensive & 95\% [76,99] & 5\% & 2.27~m & 1.04~m \\
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{overtake_sequence.pdf}
-\caption{A closed-loop overtake: bird's-eye snapshots from the LLM-driven demo.
-The ego (blue) initiates the inside pass at $t{\approx}11.7$~s and clears the
-lead (red) by $t{\approx}18.7$~s.}
+\caption{A closed-loop overtake: bird's-eye snapshots from the LLM-driven demo,
+spanning the approach, the pass alongside the lead, and the clear.}
 \label{fig:sequence}
 \end{figure}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{decision_timeline.pdf}
-\caption{Real-time LLM decisions during the overtake: the attack offset
-(\texttt{extra\_inside\_m}, green) and the inside-line flag (amber). The model
-switches from \texttt{hold} to \texttt{overtake} at $t{=}11.7$~s and completes
-the pass at $t{=}18.7$~s.}
+\caption{Real-time LLM decisions during the same overtake: the attack offset
+(\texttt{extra\_inside\_m}, green) and the inside-line flag (amber), from the
+\texttt{hold} decision through the pass.}
 \label{fig:timeline}
 \end{figure}
 
@@ -344,17 +404,20 @@ the hardest, yielding one collision in twenty runs. Fig.~\ref{fig:sequence} and
 Fig.~\ref{fig:timeline} visualize a representative closed-loop overtake and the
 underlying decision process.
 
-\subsection{Zero-Shot Generalization (10 scenarios, 10 seeds)}
-Trained on only two corner geometries (one right, one left), the model
-generalizes zero-shot across ten corner--lead scenarios (Table~\ref{tab:zero}).
-Aggregate: \textbf{96/100 passes (96\%), 2 collisions (2\%)}. Seven scenarios
-reach 100\% pass with zero collision; two defensive-lead scenarios reach 90\%;
-the single tight-corner scenario (R=83) drops to 80\% with two collisions.
+\subsection{Generalization to Unseen Radii (10 scenarios, 10 seeds)}
+Training covers a \emph{single} corner radius (R=188) in both travel directions
+(left/right); we evaluate on ten corner--lead scenarios spanning four radii
+(Table~\ref{tab:zero}). Eight scenarios use unseen radii (R=208/151/83/138) and
+two are in-distribution (R=188). Aggregate: \textbf{96/100 passes (96\%), 2
+collisions (2\%)}; \textbf{78/80 (97.5\%) on the eight unseen-radius scenarios}
+and 19/20 (95\%) in-distribution. Seven scenarios reach 100\% pass with zero
+collision; two defensive-lead scenarios reach 90\%; the tightest corner (R=83)
+drops to 80\% with two collisions.
 
 \begin{table}[t]
 \centering
-\caption{Zero-shot generalization across ten corner--lead scenarios (10 seeds
-each).}
+\caption{Generalization across ten corner--lead scenarios (10 seeds each). Eight
+scenarios use radii unseen in training; R=188 rows are in-distribution.}
 \label{tab:zero}
 \begin{tabular}{llcccc}
 \toprule
@@ -380,16 +443,122 @@ directions, while the tight right corner R=83 is marginal. Second, the defensive
 lead is the hardest \emph{behavior}, consistently lowering clearance across
 corners.
 
-\subsection{Stale-Latency Boundary}
+\subsection{LLM vs.\ Rule-Based Control: Generalization vs.\ Responsiveness}
+\label{sec:llmvsrule}
+A natural question is whether a rule-based controller --- which has zero
+inference latency --- could replace the LLM entirely. We therefore compare the
+learned model against a hand-coded rule baseline (the \emph{stub}) that decides
+overtake/hold from fixed thresholds: it attacks when the longitudinal gap is in
+$[6,60]$~m, the curvature is below $1/120$, and the ego approaches the apex, and
+it holds otherwise. Both policies run under the \emph{same} safety-constrained
+benchmark (2.5~m clearance gate, 6~m/s speed cap).
+
+\begin{table}[t]
+\centering
+\caption{Fair baseline comparison on the same ten scenarios $\times$ ten seeds
+($N{=}100$ each) and the same training data, under identical safety constraints
+(2.5~m clearance gate, 6~m/s speed cap). Offline accuracy is binary (hold vs.\
+overtake).}
+\label{tab:baseline}
+\begin{tabular}{lccccc}
+\toprule
+Policy & Latency & Binary & Exact & Pass rate & Collision \\
+\midrule
+Rule stub (hand-coded) & $\approx$0~s & --- & --- & 2\% (2/100) & 3\% (3/100) \\
+Fair MLP (13 feat.) & $\sim$1~$\mu$s & 89.9\% & 80.4\% & 0\% (0/100) & 26\% (26/100) \\
+\textbf{LLM (1.5B-short)} & 0.59~s & \textbf{91.6\%} & \textbf{91.6\%}$^\dagger$ & \textbf{96\% (96/100)} & \textbf{2\% (2/100)} \\
+\bottomrule
+\end{tabular}\\[2pt]
+{\footnotesize $^\dagger$The deployed model emits only hold/overtake, so its exact and binary accuracies coincide.}
+\end{table}
+
+The rule baseline completes essentially \emph{no} overtakes: its fixed ``too
+close $\to$ hold'' threshold is triggered by the slowed lead (the 6~m/s cap and
+the 0.75 lead-speed factor bring the ego within 6~m before the attack window),
+so it refuses to attack in exactly the situations where overtaking is needed.
+The learned model, by contrast, generalizes to a 96\% pass rate under the same
+constraints (Table~\ref{tab:baseline}).
+
+This is the central trade-off of the paper. A rule-based controller is
+\emph{responsive} --- zero latency --- but \emph{brittle}: its hand-coded
+thresholds fail under safety constraints (the 2.5~m clearance gate and 6~m/s
+speed cap) and on defensive or tight-corner scenarios, and it cannot be
+retrained. The learned model pays 0.59--0.64~s of latency to buy
+\emph{timing}: with counterfactual labels it initiates the attack earlier and
+adapts to the constraint regime, reaching 96/100 passes (Table~\ref{tab:zero}).
+For high-speed overtaking, where a failed rule on a hard scenario is
+catastrophic, this timing advantage justifies the latency cost --- and the
+latency itself is small enough (Sec.~\ref{sec:stale}) that the trade-off is
+favorable.
+
+\subsection{Why Not a Small MLP?}
+\label{sec:mlp}
+A natural objection is that the low-dimensional tactical state (11 features)
+does not require an LLM at all: a two-layer MLP would run in microseconds. We
+trained exactly such an MLP (64 hidden units, class-weighted, on the \emph{same}
+1{,}238 training samples) and evaluate both on the same held-out test set
+(179 samples), reported in Table~\ref{tab:baseline}.
+
+On the held-out test set the fair MLP is within 1.7 binary-accuracy points of
+the LLM (89.9\% vs 91.6\%; exact 80.4\% vs 91.6\%), so the offline gap is small.
+Yet in closed loop the MLP completes 0/100 passes (with 26 collisions) while the
+LLM completes 96/100 (2 collisions). The difference is \emph{timing
+consistency}, not average accuracy: the MLP, cloned from the rule expert,
+inherits an \emph{inconsistent} policy --- it attacks late on some radii (median
+first attack at $d_{\mathrm{apex}}\approx-202$~m) and erratically early on others
+($\approx-283$~m) --- and in either regime it fails to complete the pass, because
+early attack timing is necessary but not sufficient (Sec.~\ref{sec:timing}). We
+therefore do \emph{not} claim the LLM is the fastest or the most accurate
+tactical decider --- a dedicated MLP is far faster and nearly as accurate
+offline. Its advantage is a rare, safety-critical \emph{timing} correction
+learned from a few labels.
+
+\subsection{Attack Timing: The Mechanism Behind the Closed-Loop Gap}
+\label{sec:timing}
+To locate the mechanism, we measure the ego's distance to the apex at its
+\emph{first} \texttt{overtake} decision in each closed-loop episode
+(Fig.~\ref{fig:timing}). Across all
+ten scenarios the rule stub initiates at a nearly fixed median
+$d_{\mathrm{apex}}\approx-201$~m (range $-209$ to $-200$~m), consistent with a
+fixed threshold. The LLM initiates earlier --- median $-240$~m (range $-296$ to
+$-210$~m) --- and, crucially, \emph{adapts} the timing to the scenario: it attacks
+at $\approx-210$~m on the easiest case (R=208, constant lead) but pulls the attack
+earlier to $\approx-289$~m on the tightest corner (R=83) and to $\approx-266$~m
+under variable/defensive leads. The aggregate median advantage is $\approx$39~m,
+about 1.3~s at 30~m/s. The clearance gate requires building $\geq$2.5~m of lateral
+separation before accelerating; an earlier decision gives the attack offset time
+to ramp up and latch the gate \emph{before} the apex, while the late baseline
+reaches the apex with the gate still closed and is held or braked by the shield.
+The LLM acquires this early timing from only four ``early overtake'' counterfactual
+labels ($d_{\mathrm{apex}}\approx-246$~m) among 13 planner labels in 1{,}238
+training rows. This also explains why multi-scenario retraining regresses: 607
+stub labels drown out the 47 planner labels and re-teach the late policy.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{attack_timing.pdf}
+\caption{First-overtake timing. (a) Distribution of the ego's distance to the
+apex at its first \texttt{overtake} decision across all ten scenarios $\times$ ten
+seeds: the rule stub attacks at a fixed $\approx-201$~m, while the LLM attacks
+earlier (median $-240$~m) and with a wider, adaptive spread. The fair MLP is
+\emph{bimodal} --- late on some radii ($\approx-202$~m) and erratically early on
+others ($\approx-283$~m) --- yet fails in both regimes, so early timing is
+necessary but not sufficient. (b) Per-scenario median: the LLM pulls its attack
+earlier on tighter corners and under variable/defensive leads, whereas the rule
+threshold is invariant.}
+\label{fig:timing}
+\end{figure}
+
+\subsection{Stale-Latency Boundary (Pilot)}
 \label{sec:stale}
-To justify the latency reduction, we measure closed-loop safety as a function of
-injected decision delay. With 0.5~s of added staleness the pass rate and
-clearance are essentially unchanged, confirming that a 0.59~s decision is within
-the tolerable regime. At 0.8~s the shield begins to intervene more often and
-safety degrades, marking the boundary beyond which the decision is stale. This
-quantifies the enabling condition for the cloud-to-edge substitution: the
-1.5B-short model sits \emph{inside} the tolerable regime, whereas a 2~s (3B) or
-multi-second (cloud) decision would sit far outside it.
+In a pilot delay sweep (a 5~Hz mock client), adding 0.5~s of staleness left the
+pass rate and clearance essentially unchanged, whereas 0.8~s caused all queued
+options to expire: the system held safely and \emph{failed} the pass, with no
+collision. This is evidence that the shield degrades gracefully --- a task
+failure, not a safety violation --- and the exact boundary is specific to the
+5~Hz mock; a systematic sweep on the final 1~Hz system is left to future work.
+We note only that the final model's 0.59--0.64~s inference sits comfortably
+within a 1~Hz decision cadence, whereas a multi-second cloud decision does not.
 
 \subsection{Ablations}
 \textbf{Short-output.} Dropping the \texttt{reason} field reduces latency from
@@ -398,7 +567,7 @@ confirming that the free-text explanation is the dominant decoding cost.
 
 \textbf{Control corrections.} Without the attack-geometry correction, the ego
 drives off the road under variable and defensive leads (0\% pass, collisions);
-with it, those scenarios recover to 95--100\% pass and zero collision. Without
+with it, those scenarios recover to high pass rates with zero collision. Without
 the inside-line hold, the tight left corner R=138 collides in 6/6 runs
 (minSep $\approx$1.9~m); with it, clearance rises above 3~m and collisions
 disappear. Both corrections are therefore necessary, not incidental.
@@ -413,7 +582,7 @@ disproportionate signal.
 \textbf{Multi-scenario fine-tuning regresses.} Fine-tuning on a ten-scenario
 dataset collected from the same rule expert \emph{reduced} closed-loop pass rate
 (left-turn scenarios fell from 100\% to 0--67\%); merging the new data with the
-original two-corner data did not recover the zero-shot baseline. Root cause:
+original single-radius data did not recover the baseline. Root cause:
 the rule expert only \emph{holds} on hard scenarios, so its 607 demonstrated
 actions (mostly ``hold'') overwhelm the 47 counterfactual labels, teaching
 conservatism. This is a concrete demonstration that behavior cloning from a
@@ -458,12 +627,16 @@ toward real-vehicle validation.
 
 \section{Conclusion}
 We showed that a locally fine-tuned 1.5B LLM can serve as a low-frequency
-tactical decision layer for high-speed overtaking at 0.59~s latency --- an order
-of magnitude faster than the cloud-API paradigm --- while a 20~Hz rule-based
-controller guarantees safety. The system achieves 95--100\% pass rate with
-median clearance $\geq$2.2~m and generalizes zero-shot across ten scenarios. We
-quantified the stale-latency boundary that justifies the reduction, and reported
-honest negative results that bound the approach and point to future work.
+tactical decision layer for high-speed overtaking at 0.59--0.64~s latency ---
+sub-second versus multi-second cloud decisions --- while a 20~Hz rule-based
+controller enforces a geometric safety shield. The system completes 96/100
+overtakes on ten corner--lead scenarios (80--100\% per scenario; 97.5\% on eight
+unseen-radius scenarios) with 2/100 collisions. Our central finding is about
+timing: the LLM learns from a handful of counterfactual labels to attack
+$\approx$36~m earlier than a rule or an MLP baseline, which the clearance gate
+requires. We also reported honest negative results --- multi-scenario behavior
+cloning regresses, and CBF-QP underperforms a geometric shield --- that bound
+the approach and point to future work.
 
 \section*{Acknowledgment}
 The authors thank the anonymous reviewers for their constructive feedback.
@@ -479,6 +652,70 @@ for autonomous driving,'' \emph{arXiv:2310.03026}, 2023.
 Z.~Xu, Y.~Zhang, E.~Xie, Z.~Zhao, Y.~Guo, K.-Y.~K.~Wong, Z.~Li, and H.~Zhao,
 ``DriveGPT4: Interpretable end-to-end autonomous driving via large language
 model,'' \emph{arXiv:2310.01412}, 2023.
+
+\bibitem{wen2023dilu}
+L.~Wen, D.~Fu, X.~Li, X.~Cai, T.~Ma, P.~Cai, M.~Dou, B.~Shi, L.~He, and
+Y.~Qiao, ``DiLu: A knowledge-driven approach to autonomous driving with large
+language models,'' \emph{arXiv:2309.16292}, 2023.
+
+\bibitem{jin2023surreal}
+Y.~Jin, R.~Yang, Z.~Yi, X.~Shen, H.~Peng, X.~Liu, J.~Qin, J.~Li, J.~Xie,
+P.~Gao, G.~Zhou, and J.~Gong, ``SurrealDriver: Designing LLM-powered generative
+driver agent framework based on human drivers' driving-thinking data,''
+\emph{arXiv:2309.13193}, 2023.
+
+\bibitem{mao2023gptdriver}
+J.~Mao, Y.~Qian, H.~Zhao, and Y.~Wang, ``GPT-Driver: Learning to drive with
+GPT,'' \emph{arXiv:2310.01415}, 2023.
+
+\bibitem{mao2023agentdriver}
+J.~Mao, J.~Ye, Y.~Qian, M.~Pavone, and Y.~Wang, ``A language agent for
+autonomous driving,'' \emph{arXiv:2311.10813}, 2023.
+
+\bibitem{jiang2024senna}
+B.~Jiang, S.~Chen, B.~Liao, X.~Zhang, W.~Yin, Q.~Zhang, C.~Huang, W.~Liu, and
+X.~Wang, ``Senna: Bridging large vision-language models and end-to-end
+autonomous driving,'' \emph{arXiv:2410.22313}, 2024.
+
+\bibitem{hwang2024emma}
+J.-J.~Hwang \emph{et al.}, ``EMMA: End-to-end multimodal model for autonomous
+driving,'' \emph{arXiv:2410.23262}, 2024.
+
+\bibitem{qu2026jevad}
+Y.~Qu, J.~Chen, and S.~Labi, ``Jev with foresight: Safe language-guided
+autonomous driving via a language world model,'' \emph{arXiv:2611.05448}, 2026.
+
+\bibitem{tian2024drivevlm}
+X.~Tian, J.~Gu, B.~Li, Y.~Liu, Y.~Wang, Z.~Zhao, K.~Zhan, P.~Jia, X.~Lang, and
+H.~Zhao, ``DriveVLM: The convergence of autonomous driving and large
+vision-language models,'' \emph{arXiv:2402.12289}, 2024.
+
+\bibitem{shao2024lmdrive}
+H.~Shao, Y.~Hu, L.~Wang, S.~L.~Waslander, Y.~Liu, and H.~Zhao, ``LMDrive:
+Closed-loop end-to-end driving with large language models,'' in \emph{IEEE/CVF
+Conf. Computer Vision and Pattern Recognition (CVPR)}, 2024.
+
+\bibitem{wang2024drivemlm}
+W.~Wang, J.~Xie, C.~Hu, H.~Zou, J.~Fan, W.~Tong, R.~Wen, J.~Wu, H.~Wang, and
+Y.~Liu, ``DriveMLM: Aligning multi-modal large language models with behavioral
+planning states for autonomous driving,'' \emph{arXiv:2312.09245}, 2023.
+
+\bibitem{ames2019cbf}
+A.~D.~Ames, S.~Coogan, M.~Egerstedt, G.~Notomista, K.~Sreenath, and P.~Tabuada,
+``Control barrier functions: Theory and applications,'' in \emph{European
+Control Conf. (ECC)}, 2019.
+
+\bibitem{coulter1992pure}
+R.~C.~Coulter, ``Implementation of the pure pursuit path tracking algorithm,''
+Carnegie Mellon Univ., Tech. Rep. CMU-RI-TR-92-01, 1992.
+
+\bibitem{thrun2006stanley}
+S.~Thrun \emph{et al.}, ``Stanley: The robot that won the DARPA Grand
+Challenge,'' \emph{J. Field Robotics}, vol.~23, no.~9, pp.~661--692, 2006.
+
+\bibitem{borrelli2017mpc}
+F.~Borrelli, A.~Bemporad, and M.~Morari, \emph{Predictive Control for Linear and
+Hybrid Systems}. Cambridge, U.K.: Cambridge Univ. Press, 2017.
 
 \bibitem{hu2021lora}
 E.~J.~Hu, Y.~Shen, P.~Wallis, Z.~Allen-Zhu, Y.~Li, S.~Wang, L.~Wang, and

@@ -52,6 +52,8 @@ def sample_config(rng, args, k):
         no_rendering=True,
         corner_radius=args.corner_radius, racing_off_in=args.racing_off_in,
         off_cap_m=args.off_cap,
+        lead_defensive_bias=args.lead_defensive_bias,
+        lead_defensive_rate=args.lead_defensive_rate,
     )
 
 
@@ -90,6 +92,10 @@ def main():
     ap.add_argument("--corner-radius", type=float, default=188.0)
     ap.add_argument("--racing-off-in", type=float, default=3.3)
     ap.add_argument("--off-cap", type=float, default=0.0)
+    ap.add_argument("--lead-defensive-bias", type=float, default=1.5,
+                    help="max lateral bias of a defensive lead (m)")
+    ap.add_argument("--lead-defensive-rate", type=float, default=0.05,
+                    help="defensive-lead bias ramp rate (m per m of gap closure)")
     args = ap.parse_args()
 
     port = int(os.environ.get("CARLA_PORT", "2000"))
@@ -115,6 +121,8 @@ def main():
                 no_rendering=True,
                 corner_radius=args.corner_radius, racing_off_in=args.racing_off_in,
                 off_cap_m=args.off_cap,
+                lead_defensive_bias=args.lead_defensive_bias,
+                lead_defensive_rate=args.lead_defensive_rate,
             )
         else:
             cfg = sample_config(rng, args, k)
